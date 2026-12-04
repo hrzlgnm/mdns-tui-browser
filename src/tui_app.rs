@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
 use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -657,7 +656,7 @@ impl AppState {
     // JSON state dump functionality
     fn create_state_dump(&self) -> StateDump {
         let meta = Metadata {
-            dump_timestamp: Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
+            dump_timestamp: utc_now("%Y-%m-%dT%H:%M:%S%.6fZ"),
             version: env!("CARGO_PKG_VERSION").to_string(),
             application_name: env!("CARGO_PKG_NAME").to_string(),
         };
@@ -703,7 +702,7 @@ impl AppState {
     }
 
     async fn save_json_dump(&self) -> Result<String, Box<dyn std::error::Error>> {
-        let timestamp = Utc::now().format("%Y%m%dT%H%M%S%.6f").to_string();
+        let timestamp = utc_now("%Y%m%dT%H%M%S%.6f");
         let filename = format!(
             "{timestamp}-{appname}-{version}.json",
             appname = env!("CARGO_PKG_NAME"),
@@ -3161,17 +3160,23 @@ fn strip_service_type_suffix<'a>(fullname: &'a str, service_type: &str) -> &'a s
     }
 }
 
+/// The current UTC instant through a strftime template (the state dump's
+/// `%.6fZ` timestamp, the `YYYYMMDDThhmmss.ffffff` dump file stem).
+fn utc_now(fmt: &str) -> String {
+    jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .strftime(fmt)
+        .to_string()
+}
+
 fn format_timestamp_micros(timestamp_micros: u64) -> String {
-    use chrono::{DateTime, Local, Utc};
-
-    let seconds = timestamp_micros / 1_000_000;
-    let nanoseconds = (timestamp_micros % 1_000_000) * 1000;
-
-    let datetime = DateTime::<Utc>::from_timestamp(seconds as i64, nanoseconds as u32)
-        .unwrap_or_default()
-        .with_timezone(&Local);
-
-    datetime.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
+    let ts = i64::try_from(timestamp_micros)
+        .ok()
+        .and_then(|m| jiff::Timestamp::from_microsecond(m).ok())
+        .unwrap_or_default();
+    ts.to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%Y-%m-%d %H:%M:%S%.6f")
+        .to_string()
 }
 
 fn format_duration_micros(duration_micros: u64) -> String {

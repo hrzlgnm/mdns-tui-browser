@@ -463,7 +463,7 @@ The application is built with:
 - **flume** - Async channel library for communication
 - **mdns-sd** - mDNS service discovery library
 - **clap** - Command line argument parsing library
-- **chrono** - Date and time handling for local timestamp display
+- **jiff** - Date and time handling for local timestamp display
 - **serde** - Serialization framework for JSON export
 - **serde_json** - JSON serialization support
 - **if-addrs** - Network interface enumeration

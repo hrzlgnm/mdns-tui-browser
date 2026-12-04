@@ -13,7 +13,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chrono::Local;
 use log::{LevelFilter, Log, Metadata, Record};
 
 /// Live log size cap: past it the file rotates into numbered backups.
@@ -104,7 +103,7 @@ impl Log for Logger {
         }
         let line = format!(
             "{} [{}] {}\n",
-            Local::now().format("%Y-%m-%dT%H:%M:%S%.3f"),
+            jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%.3f"),
             record.level(),
             record.args()
         );
