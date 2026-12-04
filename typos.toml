@@ -13,3 +13,5 @@ extend-ignore-re = ["digest to \\b[0-9a-f]{7,}\\b", "\\[[0-9a-f]{7}\\]"]
 [default.extend-words]
 # rattatui crate name
 ratatui = "ratatui"
+# GnuPG --with-colons fingerprint field
+fpr = "fpr"
