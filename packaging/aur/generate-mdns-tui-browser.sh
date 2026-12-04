@@ -24,8 +24,10 @@ url="https://github.com/hrzlgnm/mdns-tui-browser"
 license=('MIT')
 makedepends=('cargo' 'cargo-auditable' 'git' 'rust')
 options=('!strip' '!emptydirs')
-source=("\$pkgname-\$pkgver.tar.gz::https://github.com/hrzlgnm/\$pkgname/archive/refs/tags/v\$pkgver.tar.gz")
-sha256sums=('$sha256sum')
+source=("\$pkgname-\$pkgver.tar.gz::https://github.com/hrzlgnm/\$pkgname/archive/refs/tags/v\$pkgver.tar.gz"
+        "\$pkgname-\$pkgver.tar.gz.asc::https://github.com/hrzlgnm/\$pkgname/releases/download/v\$pkgver/v\$pkgver.tar.gz.asc")
+sha256sums=('$sha256sum' 'SKIP')
+validpgpkeys=('030E86C19549819CB9BA36B8A97DB931AA7EFF13')
 _builddir="\$pkgname-\$pkgver"
 prepare() {
     cd "\$srcdir/\$_builddir" || exit 1
