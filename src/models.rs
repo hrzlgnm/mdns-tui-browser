@@ -282,8 +282,15 @@ fn iso_timestamp_to_micros(timestamp: &str) -> u64 {
         let micros = ts.as_microsecond();
         return if micros < 0 { 0 } else { micros as u64 };
     }
-    if let Ok(ts) = jiff::Timestamp::strptime("%Y-%m-%dT%H:%M:%S%.fZ", timestamp) {
-        let micros = ts.as_microsecond();
+    // `Timestamp::strptime` needs an offset directive, so a literal `Z`
+    // always fails; the naive-parse fallback the chrono version had
+    // reads the same format as UTC, and stays lenient where the RFC
+    // 3339 parse is strict (unpadded fields, e.g. `2023-1-2T03:04:05Z`).
+    if let Some(micros) = jiff::civil::DateTime::strptime("%Y-%m-%dT%H:%M:%S%.fZ", timestamp)
+        .ok()
+        .and_then(|naive| naive.to_zoned_datetime(jiff::tz::TimeZone::UTC).ok())
+        .map(|zdt| zdt.timestamp().as_microsecond())
+    {
         return if micros < 0 { 0 } else { micros as u64 };
     }
     0
@@ -832,6 +839,16 @@ pub mod tests {
         // Garbage restores to zero, and pre-epoch stamps clamp to zero.
         assert_eq!(iso_timestamp_to_micros("not a timestamp"), 0);
         assert_eq!(iso_timestamp_to_micros("1969-12-31T23:59:59Z"), 0);
+        // Unpadded stamps restore to the same micros as their padded
+        // form (the naive-parse fallback accepts both).
+        assert_eq!(
+            iso_timestamp_to_micros("2023-1-2T03:04:05Z"),
+            1_672_628_645_000_000
+        );
+        assert_eq!(
+            iso_timestamp_to_micros("2023-01-02T03:04:05Z"),
+            1_672_628_645_000_000
+        );
     }
 
     #[test]
