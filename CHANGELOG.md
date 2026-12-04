@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.0](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.48.1...v1.49.0) (2026-12-04)
+
+
+### Features
+
+* sign AUR packages and release artifacts with project GPG key ([#866](https://github.com/hrzlgnm/mdns-tui-browser/issues/866)) ([fb88ed7](https://github.com/hrzlgnm/mdns-tui-browser/commit/fb88ed764b14ceea7ede2e6726ac30028e8cec62))
+
+
+### Dependencies
+
+* lock file maintenance ([#868](https://github.com/hrzlgnm/mdns-tui-browser/issues/868)) ([7b78f97](https://github.com/hrzlgnm/mdns-tui-browser/commit/7b78f971e9c566c815d373715e2494e7b6775d94))
+* update hrzlgnm/actions action to v2.16.0 ([#867](https://github.com/hrzlgnm/mdns-tui-browser/issues/867)) ([e0d890e](https://github.com/hrzlgnm/mdns-tui-browser/commit/e0d890e216eeb95b4c3d60a8c4b5040a27f5e488))
+
+
+### Miscellaneous Chores
+
+* deny unused_dependencies cargo lint ([#863](https://github.com/hrzlgnm/mdns-tui-browser/issues/863)) ([62f052f](https://github.com/hrzlgnm/mdns-tui-browser/commit/62f052f4f01992ba7d6c253cc032e2daea73a421))
+
 ## [1.48.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.48.0...v1.48.1) (2026-12-03)
 
 
