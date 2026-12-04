@@ -23,6 +23,7 @@ set -euo pipefail
 "$GENERATE_SCRIPT" "$VERSION" "$SHA256" >"${HOME}/aur/PKGBUILD"
 cd "${HOME}/aur" || exit 1
 if [[ -n "$(git status --porcelain)" ]]; then
+    makepkg --verifysource
     makepkg --printsrcinfo >.SRCINFO
     makepkg
     makepkg --install --noconfirm
