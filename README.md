@@ -529,6 +529,26 @@ gh attestation verify mdns-tui-browser-<version>-Linux-x86_64.tar.gz --repo hrlz
 
 This ensures that the binaries you download are authentic and haven't been tampered with.
 
+### Verifying release signatures
+
+Release artifacts and the source tarball are also signed with the project's
+GPG key. Import the public key from `packaging/gpg/hrzlgnm-release.asc`
+(fingerprint `030E86C19549819CB9BA36B8A97DB931AA7EFF13`) and verify:
+
+```bash
+gpg --import packaging/gpg/hrzlgnm-release.asc
+
+# source archive and its detached signature from release v<version>
+curl -LO https://github.com/hrzlgnm/mdns-tui-browser/archive/refs/tags/v<version>.tar.gz
+curl -LO https://github.com/hrzlgnm/mdns-tui-browser/releases/download/v<version>/v<version>.tar.gz.asc
+gpg --verify v<version>.tar.gz.asc v<version>.tar.gz
+```
+
+Release binaries carry the same detached `.asc` next to each asset.
+
+AUR packages set `validpgpkeys` and verify the upstream signature
+automatically via `makepkg --verifysource`.
+
 ## Auditable Builds
 
 Starting from **Release 1.6.0**, all release binaries are built with [cargo-auditable](https://github.com/rust-secure-code/cargo-auditable), which embeds detailed dependency information directly into the executable. This provides additional security benefits:
