@@ -1,4 +1,4 @@
-.TH mdns-tui-browser 1 "2026-11-23" "mdns-tui-browser" "User Commands"
+.TH mdns-tui-browser 1 "2026-12-04" "mdns-tui-browser" "User Commands"
 
 .SH NAME
 mdns-tui-browser \- terminal-based mDNS service browser
@@ -279,6 +279,29 @@ Load state from a JSON file (view-only mode):
 .br
 .B mdns-tui-browser \-\-load-state state-dump.json
 .RE
+
+.SH RELEASE SIGNATURES
+The source tarball that AUR packages build from is signed with the project's GPG key
+(fingerprint 030E86C19549819CB9BA36B8A97DB931AA7EFF13; public key at
+https://github.com/hrzlgnm/mdns\-tui\-browser/blob/main/packaging/gpg/hrzlgnm\-release.asc).
+Verify a release v<version> with:
+.RS
+.IP \(bu
+.B gpg \-\-import hrzlgnm\-release.asc
+.IP \(bu
+.B curl \-LO https://github.com/hrzlgnm/mdns\-tui\-browser/archive/refs/tags/v<version>.tar.gz
+.br
+.B curl \-LO https://github.com/hrzlgnm/mdns\-tui\-browser/releases/download/v<version>/v<version>.tar.gz.asc
+.IP \(bu
+.B gpg \-\-verify v<version>.tar.gz.asc v<version>.tar.gz
+.RE
+.PP
+Built binaries and packages carry build attestations
+.RB ( gh\ attestation\ verify )
+and SHA-256 checksums instead of GPG signatures. AUR packages set
+.B validpgpkeys
+and verify the source signature automatically via
+.BR "makepkg \-\-verifysource" .
 
 .SH AUTHOR
 Written by hrzlgnm.
