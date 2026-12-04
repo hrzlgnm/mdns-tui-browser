@@ -95,7 +95,30 @@ jobs:
               "$CMD" "$file" > "$file.$ALGORITHM"
             done
 
-      - name: 📰 Upload checksums to release
+      - name: 🔑 Import signing key
+        uses: hrzlgnm/actions/.github/actions/gpg-setup@c15d4481dfbb0c6954ef5a1d11b0f56e760e96b9 # v2.16.0
+        with:
+          key: ${{ secrets.AUR_GPG_SIGNING_KEY }}
+          passphrase: ${{ secrets.AUR_GPG_PASSPHRASE }}
+
+      - name: ✍️ Sign the source archive AUR consumes
+        shell: bash
+        env:
+          GPG_PASSPHRASE: ${{ secrets.AUR_GPG_PASSPHRASE }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Signs the exact bytes hashed above: one download, one source
+          # of truth, no race with a second fetch.
+          if [[ -n "${GPG_PASSPHRASE:-}" ]]; then
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+              --armor --detach-sign "$TAG.tar.gz"
+          else
+            gpg --batch --yes --pinentry-mode loopback \
+              --armor --detach-sign "$TAG.tar.gz"
+          fi
+
+      - name: 📰 Upload checksums and signature to release
         uses: hrzlgnm/actions/.github/actions/retry@c15d4481dfbb0c6954ef5a1d11b0f56e760e96b9 # v2.16.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -106,7 +129,7 @@ jobs:
             CHECKSUMS=()
             while IFS= read -r -d '' file; do
               CHECKSUMS+=("$file")
-            done < <(find . -type f -name "*.${ALGORITHM}" -print0)
+            done < <(find . -type f \( -name "*.${ALGORITHM}" -o -name '*.asc' \) -print0)
             if [ "${#CHECKSUMS[@]}" -eq 0 ]; then
               echo "No checksum files to upload"
               exit 1
