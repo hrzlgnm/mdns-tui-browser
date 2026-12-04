@@ -4,9 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::IpAddr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Utc};
 use mdns_sd::{ResolvedService, ScopedIp, instance_name_unescaped};
 use serde::{Deserialize, Serialize};
 
@@ -265,29 +264,33 @@ fn is_zero_u16(v: &u16) -> bool {
 /// assert_eq!(timestamp, "1970-01-01T00:00:01.000000Z");
 /// ```
 pub fn micros_to_iso_timestamp(micros: u64) -> String {
-    let duration = Duration::from_micros(micros);
-    let secs = duration.as_secs() as i64;
-    let nanos = duration.subsec_micros() * 1000;
-
-    match DateTime::<Utc>::from_timestamp(secs, nanos) {
-        Some(datetime) => datetime.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
-        None => "1970-01-01T00:00:00.000000Z".to_string(), // Fallback for invalid timestamps
+    match i64::try_from(micros)
+        .ok()
+        .and_then(|m| jiff::Timestamp::from_microsecond(m).ok())
+    {
+        Some(ts) => ts
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .strftime("%Y-%m-%dT%H:%M:%S%.6fZ")
+            .to_string(),
+        // Fallback for invalid timestamps
+        None => "1970-01-01T00:00:00.000000Z".to_string(),
     }
 }
 
 fn iso_timestamp_to_micros(timestamp: &str) -> u64 {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(timestamp) {
-        let duration = dt.signed_duration_since(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
-        let micros = duration.num_microseconds().unwrap_or(0);
+    if let Ok(ts) = timestamp.parse::<jiff::Timestamp>() {
+        let micros = ts.as_microsecond();
         return if micros < 0 { 0 } else { micros as u64 };
     }
-    if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%dT%H:%M:%S%.fZ") {
-        let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap();
-        let duration = dt.signed_duration_since(epoch);
-        let micros = duration.num_microseconds().unwrap_or(0);
+    // `Timestamp::strptime` needs an offset directive, so a literal `Z`
+    // always fails; the naive-parse fallback the chrono version had
+    // reads the same format as UTC, and stays lenient where the RFC
+    // 3339 parse is strict (unpadded fields, e.g. `2023-1-2T03:04:05Z`).
+    if let Some(micros) = jiff::civil::DateTime::strptime("%Y-%m-%dT%H:%M:%S%.fZ", timestamp)
+        .ok()
+        .and_then(|naive| naive.to_zoned_datetime(jiff::tz::TimeZone::UTC).ok())
+        .map(|zdt| zdt.timestamp().as_microsecond())
+    {
         return if micros < 0 { 0 } else { micros as u64 };
     }
     0
@@ -795,6 +798,69 @@ pub mod tests {
         service.last_online_micros = last_online_micros;
         service.last_offline_micros = last_offline_micros;
         service
+    }
+
+    #[test]
+    fn test_micros_to_iso_timestamp_pins_the_dump_format() {
+        // The exact bytes of the state dump's timestamp strings, worked
+        // from the epoch (the doctest never runs in a bin-only crate).
+        assert_eq!(
+            micros_to_iso_timestamp(1_000_000),
+            "1970-01-01T00:00:01.000000Z"
+        );
+        assert_eq!(
+            micros_to_iso_timestamp(1_700_000_000_123_456),
+            "2023-11-14T22:13:20.123456Z"
+        );
+        // Out-of-range micros keep the documented epoch fallback
+        // (a wrapping `as i64` cast would render 1969 instead).
+        assert_eq!(
+            micros_to_iso_timestamp(u64::MAX),
+            "1970-01-01T00:00:00.000000Z"
+        );
+    }
+
+    #[test]
+    fn test_iso_timestamp_to_micros_pins_the_restore_path() {
+        // Restored times come from the dump's own strings; worked from
+        // the epoch. Fraction-less and short fractions land exactly.
+        assert_eq!(
+            iso_timestamp_to_micros("2023-11-14T22:13:20.123456Z"),
+            1_700_000_000_123_456
+        );
+        assert_eq!(
+            iso_timestamp_to_micros("2023-11-14T22:13:20Z"),
+            1_700_000_000_000_000
+        );
+        assert_eq!(
+            iso_timestamp_to_micros("2023-11-14T22:13:20.5Z"),
+            1_700_000_000_500_000
+        );
+        // Garbage restores to zero, and pre-epoch stamps clamp to zero.
+        assert_eq!(iso_timestamp_to_micros("not a timestamp"), 0);
+        assert_eq!(iso_timestamp_to_micros("1969-12-31T23:59:59Z"), 0);
+        // Unpadded stamps restore to the same micros as their padded
+        // form (the naive-parse fallback accepts both).
+        assert_eq!(
+            iso_timestamp_to_micros("2023-1-2T03:04:05Z"),
+            1_672_628_645_000_000
+        );
+        assert_eq!(
+            iso_timestamp_to_micros("2023-01-02T03:04:05Z"),
+            1_672_628_645_000_000
+        );
+    }
+
+    #[test]
+    fn test_micros_iso_round_trip() {
+        // A dump written by this version loads back with its times
+        // intact: format then parse returns the original micros.
+        for micros in [0u64, 99, 1_000_000, 1_700_000_000_123_456] {
+            assert_eq!(
+                iso_timestamp_to_micros(&micros_to_iso_timestamp(micros)),
+                micros
+            );
+        }
     }
 
     #[test]
