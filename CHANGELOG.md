@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.49.0...v1.49.1) (2026-12-04)
+
+
+### Miscellaneous Chores
+
+* **deps:** replace unmaintained chrono with jiff ([#872](https://github.com/hrzlgnm/mdns-tui-browser/issues/872)) ([a0c6e06](https://github.com/hrzlgnm/mdns-tui-browser/commit/a0c6e0681f5d04500c086c22836dbb5411a494d4))
+
+
+### Code Refactoring
+
+* remove the temporary signature-availability probe ([#870](https://github.com/hrzlgnm/mdns-tui-browser/issues/870)) ([03f7a50](https://github.com/hrzlgnm/mdns-tui-browser/commit/03f7a504e1e343da068260392092ae8b1aa18978))
+
 ## [1.49.0](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.48.1...v1.49.0) (2026-12-04)
 
 
