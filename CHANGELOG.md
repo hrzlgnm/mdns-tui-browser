@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.2](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.49.1...v1.49.2) (2026-12-05)
+
+
+### Dependencies
+
+* update dependency sccache to v0.21.0 ([#873](https://github.com/hrzlgnm/mdns-tui-browser/issues/873)) ([2d3c45f](https://github.com/hrzlgnm/mdns-tui-browser/commit/2d3c45fe01a1dc21da63aff4af34704454868e62))
+
 ## [1.49.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.49.0...v1.49.1) (2026-12-04)
 
 
