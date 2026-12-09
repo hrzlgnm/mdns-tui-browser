@@ -945,6 +945,25 @@ impl AppState {
         self.popup_state.any_active()
     }
 
+    /// Drop any seam hover or drag, so no border reads as grabbable
+    /// until the next mouse event recomputes it.
+    fn release_seam(&mut self) {
+        self.drag_divider = mouse::Divider::None;
+        self.hover_divider = mouse::Divider::None;
+    }
+
+    /// The seam currently offered for resizing: the dragged one, else
+    /// the hovered one, and none while an overlay owns the mouse.
+    fn active_divider(&self) -> mouse::Divider {
+        if self.mouse_input_blocked() {
+            mouse::Divider::None
+        } else if self.drag_divider != mouse::Divider::None {
+            self.drag_divider
+        } else {
+            self.hover_divider
+        }
+    }
+
     // Mouse handling methods
 
     /// Mouse input entrypoint, mirroring `handle_key_event`: divider
@@ -980,8 +999,7 @@ impl AppState {
         if self.mouse_input_blocked() {
             // The overlay owns all input while open: events behind it
             // are inert, and a drag started before it opened ends here.
-            self.drag_divider = mouse::Divider::None;
-            self.hover_divider = mouse::Divider::None;
+            self.release_seam();
             return;
         }
         // Presses on the text input overlay itself are inert: the input
@@ -1275,8 +1293,7 @@ impl AppState {
         // Overlays own all input while open: drop any active resize so
         // borders behind them never glow (mirrors the mouse path).
         if self.mouse_input_blocked() {
-            self.drag_divider = mouse::Divider::None;
-            self.hover_divider = mouse::Divider::None;
+            self.release_seam();
         }
         result
     }
@@ -2542,14 +2559,10 @@ fn get_border_style(loaded_from_file: bool) -> Style {
 }
 
 /// Border style for a pane: the base style unless one of the seams the
-/// pane borders is hovered or dragged, when the resize highlight takes
-/// over. Overlays own all input while open, so nothing glows behind
-/// them.
+/// pane borders is the active divider, when the resize highlight takes
+/// over.
 fn pane_border_style(app_state: &AppState, seams: &[mouse::Divider]) -> Style {
-    let active = !app_state.mouse_input_blocked()
-        && seams
-            .iter()
-            .any(|d| *d == app_state.drag_divider || *d == app_state.hover_divider);
+    let active = seams.contains(&app_state.active_divider());
     mouse::resize_border_style(
         get_border_style(app_state.loaded_from_file),
         active,
