@@ -181,14 +181,14 @@ impl PointerTracker {
     }
 }
 
-/// Whether the TUI owns the terminal. A process-wide flag rather than a
-/// `TuiTerminal` field because the panic hook, which runs outside any
-/// `TuiTerminal`, must not tear down a terminal that was already
-/// restored (after quit, or while suspended). Taking it with `swap`
-/// makes exactly one of `stop()`, `Drop` and the hook tear down.
+/// Whether the TUI owns the terminal. Process-wide so the panic hook,
+/// which runs outside any `TuiTerminal`, leaves a terminal that was
+/// already restored (after quit, or while suspended) alone. Taking it
+/// with `swap` makes exactly one of `stop()`, `Drop` and the hook tear
+/// down.
 static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Undo the TUI's terminal setup, after the pointer reset.
+/// Undo the TUI's terminal setup. Callers reset the pointer first.
 ///
 /// Attempts every step even when an earlier one fails: skipping the rest
 /// would leave raw mode or the alternate screen inconsistent for
