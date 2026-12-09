@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.50.0](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.49.1...v1.50.0) (2026-12-09)
+
+
+### Features
+
+* end a pane-border drag when the terminal loses focus ([#885](https://github.com/hrzlgnm/mdns-tui-browser/issues/885)) ([0f5ece7](https://github.com/hrzlgnm/mdns-tui-browser/commit/0f5ece7eb3fc0d0b980b99af676fc18df113f1c5))
+* show a resize mouse pointer over draggable pane seams ([#883](https://github.com/hrzlgnm/mdns-tui-browser/issues/883)) ([3ca89aa](https://github.com/hrzlgnm/mdns-tui-browser/commit/3ca89aacae868ad446dddb233fc1d9248c1cf9c9))
+
+
+### Dependencies
+
+* lock file maintenance ([#876](https://github.com/hrzlgnm/mdns-tui-browser/issues/876)) ([7271e54](https://github.com/hrzlgnm/mdns-tui-browser/commit/7271e54121663544e071d2d6a527a7d6bc1307b3))
+* lock file maintenance ([#887](https://github.com/hrzlgnm/mdns-tui-browser/issues/887)) ([529ae33](https://github.com/hrzlgnm/mdns-tui-browser/commit/529ae331268b9ec03e1690660833d8c709784a48))
+* update dependency sccache to v0.21.0 ([#873](https://github.com/hrzlgnm/mdns-tui-browser/issues/873)) ([2d3c45f](https://github.com/hrzlgnm/mdns-tui-browser/commit/2d3c45fe01a1dc21da63aff4af34704454868e62))
+* update ghcr.io/hrzlgnm/mdns-browser-arch-aur-builder:v1 docker digest to afb34c7 ([#878](https://github.com/hrzlgnm/mdns-tui-browser/issues/878)) ([6dc0091](https://github.com/hrzlgnm/mdns-tui-browser/commit/6dc0091cee744561ae2a6e4cb2b6f278a52b9e8e))
+* update googleapis/release-please-action digest to 21a2b05 ([#879](https://github.com/hrzlgnm/mdns-tui-browser/issues/879)) ([63a49ba](https://github.com/hrzlgnm/mdns-tui-browser/commit/63a49bab10591dfd0cea51fd30f4f40ff2f51e82))
+* update rust crate jiff to v1.1.1 ([#881](https://github.com/hrzlgnm/mdns-tui-browser/issues/881)) ([d544efe](https://github.com/hrzlgnm/mdns-tui-browser/commit/d544efe9f5a036c04a37777fb4c3ed35e9a7df28))
+* update rust crate serde to v1.0.230 ([#880](https://github.com/hrzlgnm/mdns-tui-browser/issues/880)) ([ac8c9f9](https://github.com/hrzlgnm/mdns-tui-browser/commit/ac8c9f992c4df15f32f1559b2d144cd3fdca19f6))
+
 ## [1.49.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.49.0...v1.49.1) (2026-12-04)
 
 
