@@ -242,19 +242,14 @@ impl TuiTerminal {
     ///
     /// # Errors
     /// Returns an error if enabling raw mode or entering alternate screen fails.
-    /// On failure, capture is released, the alternate screen is left and raw
-    /// mode is disabled before returning, mirroring `start()`'s rollback.
+    /// On failure, everything applied so far is torn down before returning.
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
         enable_raw_mode()?;
 
         let mut stdout = std::io::stdout();
         if let Err(e) = execute!(stdout, EnterAlternateScreen, EnableMouseCapture) {
-            // Roll back everything the failed setup may have applied:
-            // release capture, leave the alternate screen, then raw
-            // mode, mirroring `start()`'s rollback below.
-            let _ = execute!(stdout, DisableMouseCapture);
-            let _ = execute!(stdout, LeaveAlternateScreen);
-            let _ = disable_raw_mode();
+            // Roll back everything the failed setup may have applied.
+            let _ = teardown(&mut stdout);
             return Err(Box::new(e));
         }
 
@@ -273,9 +268,7 @@ impl TuiTerminal {
                 Ok(tui)
             }
             Err(e) => {
-                let _ = execute!(std::io::stdout(), DisableMouseCapture);
-                let _ = execute!(std::io::stdout(), LeaveAlternateScreen);
-                let _ = disable_raw_mode();
+                let _ = teardown(&mut std::io::stdout());
                 Err(Box::new(e))
             }
         }
@@ -289,20 +282,15 @@ impl TuiTerminal {
     ///
     /// # Errors
     /// Returns an error if enabling raw mode or entering alternate screen fails.
-    /// On failure, capture is released, the alternate screen is left and raw
-    /// mode is disabled before returning, mirroring `new()`'s rollback.
+    /// On failure, everything applied so far is torn down before returning.
     #[cfg(unix)]
     pub fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if !TUI_ACTIVE.load(Ordering::SeqCst) {
             enable_raw_mode()?;
 
             if let Err(e) = execute!(self.backend_mut(), EnterAlternateScreen, EnableMouseCapture) {
-                // Roll back everything the failed start may have
-                // applied: release capture, leave the alternate screen,
-                // then raw mode, mirroring `new()`'s rollback.
-                let _ = execute!(self.backend_mut(), DisableMouseCapture);
-                let _ = execute!(self.backend_mut(), LeaveAlternateScreen);
-                let _ = disable_raw_mode();
+                // Roll back everything the failed start may have applied.
+                let _ = teardown(self.backend_mut());
                 return Err(Box::new(e));
             }
 
