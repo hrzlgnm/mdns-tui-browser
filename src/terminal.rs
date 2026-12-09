@@ -388,8 +388,9 @@ impl TuiTerminal {
             .sync(self.terminal.backend_mut().inner_mut(), shape)
     }
 
-    /// Send the default pointer on entering the TUI, best effort like
-    /// every pointer send.
+    /// Send the default pointer on entering the TUI. A failure is only
+    /// logged: the shape is then unknown, so the next sync or reset
+    /// sends again.
     fn enter_pointer(&mut self) {
         if let Err(e) = self.pointer.enter(self.terminal.backend_mut().inner_mut()) {
             log::debug!("Failed to reset the mouse pointer shape: {}", e);
