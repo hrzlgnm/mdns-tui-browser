@@ -188,6 +188,16 @@ impl PointerTracker {
 /// down.
 static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// The TUI's terminal setup after raw mode, undone by [`teardown`].
+fn setup(out: &mut impl Write) -> io::Result<()> {
+    execute!(
+        out,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableFocusChange
+    )
+}
+
 /// Undo the TUI's terminal setup. Callers reset the pointer first.
 ///
 /// Attempts every step even when an earlier one fails: skipping the rest
@@ -251,12 +261,7 @@ impl TuiTerminal {
         enable_raw_mode()?;
 
         let mut stdout = std::io::stdout();
-        if let Err(e) = execute!(
-            stdout,
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            EnableFocusChange
-        ) {
+        if let Err(e) = setup(&mut stdout) {
             let _ = teardown(&mut stdout);
             return Err(Box::new(e));
         }
@@ -297,12 +302,7 @@ impl TuiTerminal {
         if !TUI_ACTIVE.load(Ordering::SeqCst) {
             enable_raw_mode()?;
 
-            if let Err(e) = execute!(
-                self.backend_mut(),
-                EnterAlternateScreen,
-                EnableMouseCapture,
-                EnableFocusChange
-            ) {
+            if let Err(e) = setup(self.backend_mut()) {
                 let _ = teardown(self.backend_mut());
                 return Err(Box::new(e));
             }
