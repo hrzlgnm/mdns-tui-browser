@@ -238,12 +238,14 @@ impl TuiTerminal {
     /// Enables raw mode, enters the alternate screen and captures the
     /// mouse, so borders are draggable and clicks and wheel reach the
     /// app. Focus reporting comes with capture: a drag's button release
-    /// can go to another window, so losing focus ends the drag. Capture is released again on [`TuiTerminal::stop`], or by
-    /// the panic hook this installs, since release builds abort on panic
-    /// without running `Drop`.
+    /// can go to another window, so losing focus ends the drag. Both are
+    /// released again on [`TuiTerminal::stop`], or by the panic hook this
+    /// installs, since release builds abort on panic without running
+    /// `Drop`.
     ///
     /// # Errors
-    /// Returns an error if enabling raw mode or entering alternate screen fails.
+    /// Returns an error if enabling raw mode, entering the alternate
+    /// screen, capturing the mouse or enabling focus reporting fails.
     /// On failure, everything applied so far is torn down before returning.
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
         enable_raw_mode()?;
@@ -287,7 +289,8 @@ impl TuiTerminal {
     /// This is useful for pausing and resuming the TUI.
     ///
     /// # Errors
-    /// Returns an error if enabling raw mode or entering alternate screen fails.
+    /// Returns an error if enabling raw mode, entering the alternate
+    /// screen, capturing the mouse or enabling focus reporting fails.
     /// On failure, everything applied so far is torn down before returning.
     #[cfg(unix)]
     pub fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
