@@ -438,14 +438,20 @@ mod tests {
 
     #[test]
     fn test_panic_restore_tears_down_only_an_active_tui() {
-        let mut expected = pointer_escape(PointerShape::Default).to_vec();
-        crossterm::queue!(expected, DisableMouseCapture, LeaveAlternateScreen, Show).unwrap();
-
         TUI_ACTIVE.store(true, Ordering::SeqCst);
         let mut out = Vec::new();
         restore_after_panic(&mut out);
-        assert_eq!(out, expected);
+        assert!(out.starts_with(pointer_escape(PointerShape::Default)));
         assert!(!TUI_ACTIVE.load(Ordering::SeqCst));
+
+        // Windows consoles without ANSI support get the teardown as
+        // console API calls instead of bytes, so only Unix pins them.
+        #[cfg(unix)]
+        {
+            let mut expected = pointer_escape(PointerShape::Default).to_vec();
+            crossterm::queue!(expected, DisableMouseCapture, LeaveAlternateScreen, Show).unwrap();
+            assert_eq!(out, expected);
+        }
 
         // Already restored (after quit, or while suspended): untouched.
         let mut out = Vec::new();
