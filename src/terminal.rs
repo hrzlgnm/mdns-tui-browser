@@ -5,6 +5,7 @@
 use std::io::{self, Stdout, Write};
 
 use crossterm::{
+    cursor::Show,
     event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -179,6 +180,28 @@ impl PointerTracker {
     }
 }
 
+/// Write what undoes the TUI's terminal setup, as `stop()` does, minus
+/// raw mode. Errors are ignored: there is nothing left to report them to.
+fn write_panic_restore(out: &mut impl Write) {
+    let _ = out.write_all(pointer_escape(PointerShape::Default));
+    let _ = execute!(out, DisableMouseCapture, LeaveAlternateScreen, Show);
+}
+
+/// Restore the terminal before the previous panic hook reports.
+///
+/// Release builds abort on panic, skipping `Drop`, but the hook still
+/// runs first. Restoring before the report also keeps the panic message
+/// on the normal screen instead of the alternate one, which the terminal
+/// discards.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        write_panic_restore(&mut io::stdout());
+        let _ = disable_raw_mode();
+        previous(info);
+    }));
+}
+
 pub struct TuiTerminal {
     terminal: Terminal<NoColorBackend<CrosstermBackend<Stdout>>>,
     active: bool,
@@ -190,7 +213,9 @@ impl TuiTerminal {
     ///
     /// Enables raw mode, enters the alternate screen and captures the
     /// mouse, so borders are draggable and clicks and wheel reach the
-    /// app. Capture is released again on [`TuiTerminal::stop`].
+    /// app. Capture is released again on [`TuiTerminal::stop`], or by
+    /// the panic hook this installs, since release builds abort on panic
+    /// without running `Drop`.
     ///
     /// # Errors
     /// Returns an error if enabling raw mode or entering alternate screen fails.
@@ -219,6 +244,7 @@ impl TuiTerminal {
                     pointer: PointerTracker::default(),
                 };
                 tui.enter_pointer();
+                install_panic_hook();
                 Ok(tui)
             }
             Err(e) => {
@@ -420,6 +446,22 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn test_panic_restore_sequence_undoes_tui_setup() {
+        let mut out = Vec::new();
+        write_panic_restore(&mut out);
+
+        let mut expected = pointer_escape(PointerShape::Default).to_vec();
+        crossterm::queue!(
+            expected,
+            DisableMouseCapture,
+            LeaveAlternateScreen,
+            crossterm::cursor::Show
+        )
+        .unwrap();
+        assert_eq!(out, expected);
     }
 
     #[test]
