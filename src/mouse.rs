@@ -23,6 +23,29 @@ pub enum Divider {
     Horizontal,
 }
 
+/// Mouse pointer shape the app asks the terminal to show: a resize
+/// pointer while a seam is offered for dragging, the default otherwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointerShape {
+    #[default]
+    Default,
+    /// Left-right resize, over the vertical seam.
+    ColResize,
+    /// Up-down resize, over the horizontal seam.
+    RowResize,
+}
+
+impl Divider {
+    /// The pointer shape that offers this divider for resizing.
+    pub fn pointer_shape(self) -> PointerShape {
+        match self {
+            Divider::None => PointerShape::Default,
+            Divider::Vertical => PointerShape::ColResize,
+            Divider::Horizontal => PointerShape::RowResize,
+        }
+    }
+}
+
 /// Last-frame pane geometry for mouse hit-testing, recorded during the
 /// per-frame layout preparation so the mouse acts on the frame as drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

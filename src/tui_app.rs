@@ -26,7 +26,7 @@ use crate::models::{
     ServiceEntry, SortDirection, SortField, SortInfo, StateDump, current_timestamp_micros,
     display_fullname, format_ip_for_display, format_service_addrs, local_interface_addrs,
 };
-use crate::mouse;
+use crate::mouse::{self, PointerShape};
 use crate::popup::PopupState;
 use crate::quick_filter::{QuickFilter, Relevance, SearchFieldCache};
 use crate::redact;
@@ -99,6 +99,21 @@ fn suspend_pid(group: nix::unistd::Pid, session: Option<nix::unistd::Pid>) -> ni
     }
 }
 
+/// Draw a frame, then show the mouse pointer shape its state wants.
+fn draw_frame(
+    terminal: &mut TuiTerminal,
+    state: &AppState,
+    ui: fn(&mut Frame<'_>, &AppState),
+) -> Result<(), Box<dyn std::error::Error>> {
+    terminal.draw(|f| ui(f, state))?;
+    // Best effort: the pointer is only a cue, and a failed send is
+    // retried on the next frame.
+    if let Err(e) = terminal.sync_pointer(state.pointer_shape()) {
+        log::debug!("Failed to set the mouse pointer shape: {}", e);
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 async fn handle_suspend(
     terminal: &mut TuiTerminal,
@@ -106,6 +121,10 @@ async fn handle_suspend(
     ui: fn(&mut Frame<'_>, &AppState),
 ) {
     use nix::sys::signal::{Signal, kill};
+
+    // The button release of a drag in progress happens while the app is
+    // stopped and never arrives, so the drag ends here.
+    state.write().await.release_seam();
 
     // Stop the terminal - this restores the alternate screen and disables raw mode
     // Only proceed with suspend if terminal stop succeeds. On failure the
@@ -145,7 +164,7 @@ async fn handle_suspend(
     if let Ok(terminal_area) = terminal.get_area() {
         let mut state = state.write().await;
         state.prepare_for_rendering(terminal_area);
-        let _ = terminal.draw(|f| ui(f, &state));
+        let _ = draw_frame(terminal, &state, ui);
     }
 }
 
@@ -325,6 +344,10 @@ struct AppState {
     /// Divider under the mouse cursor, for the resize highlight. Kept
     /// in sync with the last known pointer position; render-only.
     hover_divider: mouse::Divider,
+    /// Last known pointer cell, cleared with the hover. Seams can move
+    /// under a still pointer (a drag released before the next frame, a
+    /// services list growing), so each frame re-tests it.
+    hover_pos: Option<(u16, u16)>,
     /// Types panel share of the body width once the user dragged its
     /// seam; `None` keeps the content-fit default.
     types_width_pct: Option<u16>,
@@ -385,6 +408,7 @@ impl Clone for AppState {
             local_addrs_refreshed_at: self.local_addrs_refreshed_at,
             drag_divider: self.drag_divider,
             hover_divider: self.hover_divider,
+            hover_pos: self.hover_pos,
             types_width_pct: self.types_width_pct,
             services_height_pct: self.services_height_pct,
             pane_rects: self.pane_rects,
@@ -443,6 +467,7 @@ impl AppState {
             local_addrs_refreshed_at: Instant::now(),
             drag_divider: mouse::Divider::None,
             hover_divider: mouse::Divider::None,
+            hover_pos: None,
             types_width_pct: None,
             services_height_pct: None,
             pane_rects: mouse::PaneRects::default(),
@@ -945,6 +970,48 @@ impl AppState {
         self.popup_state.any_active()
     }
 
+    /// Drop any seam hover or drag, so no border reads as grabbable
+    /// until the next mouse event recomputes it.
+    fn release_seam(&mut self) {
+        self.drag_divider = mouse::Divider::None;
+        self.hover_divider = mouse::Divider::None;
+        self.hover_pos = None;
+    }
+
+    /// The terminal was resized: the grid reflows under the pointer, so
+    /// its last cell no longer says where it is. Hover waits for the next
+    /// mouse event; a drag keeps its seam.
+    fn handle_terminal_resize(&mut self) {
+        self.hover_pos = None;
+        if self.drag_divider == mouse::Divider::None {
+            self.hover_divider = mouse::Divider::None;
+        }
+    }
+
+    /// Hover the pointer at (col, row) against the last frame's panes.
+    fn hover_at(&mut self, col: u16, row: u16) {
+        self.hover_pos = Some((col, row));
+        self.hover_divider = mouse::divider_at(&self.pane_rects, col, row);
+    }
+
+    /// The seam currently offered for resizing: the dragged one, else
+    /// the hovered one, and none while an overlay owns the mouse.
+    fn active_divider(&self) -> mouse::Divider {
+        if self.mouse_input_blocked() {
+            mouse::Divider::None
+        } else if self.drag_divider != mouse::Divider::None {
+            self.drag_divider
+        } else {
+            self.hover_divider
+        }
+    }
+
+    /// The pointer shape to show: a resize pointer for the active
+    /// divider, so it always agrees with the seam glow.
+    fn pointer_shape(&self) -> PointerShape {
+        self.active_divider().pointer_shape()
+    }
+
     // Mouse handling methods
 
     /// Mouse input entrypoint, mirroring `handle_key_event`: divider
@@ -980,8 +1047,7 @@ impl AppState {
         if self.mouse_input_blocked() {
             // The overlay owns all input while open: events behind it
             // are inert, and a drag started before it opened ends here.
-            self.drag_divider = mouse::Divider::None;
-            self.hover_divider = mouse::Divider::None;
+            self.release_seam();
             return;
         }
         // Presses on the text input overlay itself are inert: the input
@@ -996,7 +1062,7 @@ impl AppState {
             mouse::Divider::None => self.click_pane(col, row),
             mode => {
                 self.drag_divider = mode;
-                self.hover_divider = mode;
+                self.hover_at(col, row);
             }
         }
     }
@@ -1006,12 +1072,11 @@ impl AppState {
             return;
         }
         match self.drag_divider {
-            mouse::Divider::None => {
-                self.hover_divider = mouse::divider_at(&self.pane_rects, col, row);
-            }
+            mouse::Divider::None => self.hover_at(col, row),
             mode => {
                 self.apply_drag(mode, col, row);
                 self.hover_divider = mode;
+                self.hover_pos = Some((col, row));
             }
         }
     }
@@ -1025,7 +1090,7 @@ impl AppState {
         if self.drag_divider != mouse::Divider::None {
             self.mouse_drag(col, row);
         } else {
-            self.hover_divider = mouse::divider_at(&self.pane_rects, col, row);
+            self.hover_at(col, row);
         }
     }
 
@@ -1038,7 +1103,7 @@ impl AppState {
         // Without this the glow sticks until the next motion event,
         // which button-motion-only terminals never send.
         self.drag_divider = mouse::Divider::None;
-        self.hover_divider = mouse::divider_at(&self.pane_rects, col, row);
+        self.hover_at(col, row);
     }
 
     /// Apply an active drag: move the dragged split to the pointer.
@@ -1232,6 +1297,11 @@ impl AppState {
             services: layout.services_area,
             details: layout.details_area,
         };
+        if self.drag_divider == mouse::Divider::None
+            && let Some((col, row)) = self.hover_pos
+        {
+            self.hover_at(col, row);
+        }
 
         // Update state with current visible counts
         self.types_scroll.visible_items = visible_counts.types;
@@ -1275,8 +1345,7 @@ impl AppState {
         // Overlays own all input while open: drop any active resize so
         // borders behind them never glow (mirrors the mouse path).
         if self.mouse_input_blocked() {
-            self.drag_divider = mouse::Divider::None;
-            self.hover_divider = mouse::Divider::None;
+            self.release_seam();
         }
         result
     }
@@ -2542,14 +2611,10 @@ fn get_border_style(loaded_from_file: bool) -> Style {
 }
 
 /// Border style for a pane: the base style unless one of the seams the
-/// pane borders is hovered or dragged, when the resize highlight takes
-/// over. Overlays own all input while open, so nothing glows behind
-/// them.
+/// pane borders is the active divider, when the resize highlight takes
+/// over.
 fn pane_border_style(app_state: &AppState, seams: &[mouse::Divider]) -> Style {
-    let active = !app_state.mouse_input_blocked()
-        && seams
-            .iter()
-            .any(|d| *d == app_state.drag_divider || *d == app_state.hover_divider);
+    let active = seams.contains(&app_state.active_divider());
     mouse::resize_border_style(
         get_border_style(app_state.loaded_from_file),
         active,
@@ -3809,7 +3874,7 @@ pub async fn run_tui(
         {
             let mut state = state.write().await;
             state.prepare_for_rendering(terminal_area);
-            terminal.draw(|f| ui(f, &state))?;
+            draw_frame(&mut terminal, &state, ui)?;
         }
     }
 
@@ -3963,6 +4028,7 @@ pub async fn run_tui(
                             }
                         }
                         Event::Resize(_, _) => {
+                            state.write().await.handle_terminal_resize();
                             let _ = notification_sender.send(Notification::UserInput);
                         }
                         Event::Mouse(mouse) => {
@@ -3990,7 +4056,7 @@ pub async fn run_tui(
                 {
                     let mut state = state.write().await;
                     state.prepare_for_rendering(terminal_area);
-                    if let Err(e) = terminal.draw(|f| ui(f, &state)) {
+                    if let Err(e) = draw_frame(&mut terminal, &state, ui) {
                         let err_msg = format!("Failed to draw terminal: {}", e);
                         log::error!("{}", err_msg);
                         break Err(err_msg.into());
@@ -10905,6 +10971,274 @@ mod tests {
             state.selected_service, 0,
             "the dismissal press must not also select"
         );
+    }
+
+    #[test]
+    fn test_pointer_shape_follows_seam_hover() {
+        let mut state = create_mouse_test_state();
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+
+        // Both abutting border cells of each seam grab it.
+        let (vcol, vrow) = vertical_seam(&state);
+        for col in [vcol, vcol + 1] {
+            state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, vrow));
+            assert_eq!(state.pointer_shape(), PointerShape::ColResize);
+        }
+        let (hcol, hrow) = horizontal_seam(&state);
+        for row in [hrow, hrow + 1] {
+            state.handle_mouse_event(mouse_event(MouseEventKind::Moved, hcol, row));
+            assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+        }
+
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, 50, 20));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+    }
+
+    #[test]
+    fn test_pointer_shape_holds_for_whole_drag() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+
+        // Running far past the seam (clamped) and plain-motion drags
+        // keep the resize pointer.
+        state.handle_mouse_event(mouse_event(MouseEventKind::Drag(MouseButton::Left), 2, 39));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, 2, 1));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+
+        state.handle_mouse_event(mouse_event(MouseEventKind::Up(MouseButton::Left), 50, 20));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+    }
+
+    #[test]
+    fn test_pointer_shape_stays_after_release_on_seam() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = vertical_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        state.handle_mouse_event(mouse_event(MouseEventKind::Up(MouseButton::Left), col, row));
+        assert_eq!(state.drag_divider, mouse::Divider::None);
+        assert_eq!(state.pointer_shape(), PointerShape::ColResize);
+    }
+
+    #[test]
+    fn test_pointer_shape_for_drag_started_inside_pane_follows_hover() {
+        let mut state = create_mouse_test_state();
+        let panes = state.pane_rects;
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            panes.services.x + 2,
+            panes.services.y + 2,
+        ));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Drag(MouseButton::Left),
+            col,
+            row,
+        ));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Drag(MouseButton::Left), 50, 20));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+    }
+
+    #[test]
+    fn test_pointer_shape_follows_still_pointer_when_layout_changes() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+
+        // Switching to the empty service type shrinks the services list
+        // under the still pointer, which now rests in the details pane.
+        let before = state.pane_rects;
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('l')));
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('l')));
+        state.prepare_for_rendering(Rect::new(0, 0, 100, 40));
+        assert_ne!(state.pane_rects, before, "the layout must have changed");
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+        assert_border_resize_highlight(&state, col, row, false);
+
+        // Moving back to the populated type brings the seam back under
+        // the pointer, again without a mouse event.
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('h')));
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('h')));
+        state.prepare_for_rendering(Rect::new(0, 0, 100, 40));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+    }
+
+    #[test]
+    fn test_pointer_shape_stays_on_seam_released_before_next_frame() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        // Drag and release are both handled before a frame is drawn,
+        // so the release is hit-tested against the old layout.
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Drag(MouseButton::Left),
+            col,
+            row + 6,
+        ));
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Up(MouseButton::Left),
+            col,
+            row + 6,
+        ));
+        state.prepare_for_rendering(Rect::new(0, 0, 100, 40));
+        let (_, new_row) = horizontal_seam(&state);
+        assert!(
+            new_row.abs_diff(row + 6) <= 1,
+            "the seam must follow the drag"
+        );
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+    }
+
+    #[test]
+    fn test_pointer_shape_survives_layout_change_during_drag() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Drag(MouseButton::Left),
+            col,
+            row + 6,
+        ));
+        let before = state.pane_rects;
+        state.prepare_for_rendering(Rect::new(0, 0, 100, 40));
+        assert_ne!(
+            state.pane_rects, before,
+            "the drag must have moved the seam"
+        );
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+    }
+
+    #[test]
+    fn test_terminal_resize_drops_hover_until_next_mouse_event() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+
+        // The grid reflows under the pointer, so its old cell says
+        // nothing about where it is now.
+        state.handle_terminal_resize();
+        state.prepare_for_rendering(Rect::new(0, 0, 80, 30));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+    }
+
+    #[test]
+    fn test_terminal_resize_keeps_active_drag() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = vertical_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        state.handle_terminal_resize();
+        state.prepare_for_rendering(Rect::new(0, 0, 80, 30));
+        assert_eq!(state.pointer_shape(), PointerShape::ColResize);
+    }
+
+    #[test]
+    fn test_pointer_shape_is_default_behind_open_popup() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+
+        // Opened mid-hover.
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('?')));
+        assert!(state.popup_state.any_active());
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+
+        // Closing leaves the default until the next motion.
+        state.handle_key_event(KeyEvent::from(KeyCode::Esc));
+        assert!(!state.popup_state.any_active());
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+
+        // Opened mid-drag.
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('?')));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+        state.handle_key_event(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+    }
+
+    #[test]
+    fn test_pointer_shape_agrees_with_seam_glow() {
+        let mut state = create_mouse_test_state();
+        let (vcol, vrow) = vertical_seam(&state);
+        let (hcol, hrow) = horizontal_seam(&state);
+        // The glow lights whole pane borders: the types panel borders
+        // only the vertical seam, the services list borders both.
+        let check = |state: &AppState| {
+            let shape = state.pointer_shape();
+            assert_border_resize_highlight(state, vcol, vrow, shape == PointerShape::ColResize);
+            assert_border_resize_highlight(state, hcol, hrow, shape != PointerShape::Default);
+        };
+        let events = [
+            mouse_event(MouseEventKind::Moved, vcol, vrow),
+            mouse_event(MouseEventKind::Moved, 50, 20),
+            mouse_event(MouseEventKind::Moved, hcol, hrow),
+            mouse_event(MouseEventKind::Down(MouseButton::Left), hcol, hrow),
+            mouse_event(MouseEventKind::Up(MouseButton::Left), 50, 20),
+            mouse_event(MouseEventKind::Down(MouseButton::Left), vcol, vrow),
+            mouse_event(MouseEventKind::Up(MouseButton::Left), vcol, vrow),
+        ];
+        for event in events {
+            state.handle_mouse_event(event);
+            check(&state);
+        }
+        state.handle_key_event(KeyEvent::from(KeyCode::Char('?')));
+        check(&state);
+    }
+
+    #[test]
+    fn test_release_seam_ends_drag_and_buttonless_motion_does_not_resize() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = vertical_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        state.release_seam();
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+
+        let before = state.types_width_pct;
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col + 20, row));
+        assert_eq!(state.types_width_pct, before);
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
     }
 
     #[test]

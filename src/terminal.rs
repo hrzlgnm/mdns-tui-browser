@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 #![forbid(unsafe_code)]
 
-use std::io::Stdout;
+use std::io::{self, Stdout, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::{
+    cursor::Show,
     event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -17,6 +19,8 @@ use ratatui::{
     layout::{Position, Size},
     style::{Color, Modifier, Style},
 };
+
+use crate::mouse::PointerShape;
 
 /// Whether terminal colors are disabled via `NO_COLOR`.
 ///
@@ -128,9 +132,103 @@ impl<B: Backend> Backend for NoColorBackend<B> {
     }
 }
 
+/// OSC 22 pointer-shape request, with names from the standard set
+/// kitty's pointer-shape spec requires of every conforming terminal
+/// (`ew-resize`/`ns-resize`; CSS's `col-resize`/`row-resize` are not in
+/// it). Terminals without OSC 22 ignore the sequence, leaving the seam
+/// glow as the only resize cue.
+fn pointer_escape(shape: PointerShape) -> &'static [u8] {
+    match shape {
+        PointerShape::Default => b"\x1b]22;default\x1b\\",
+        PointerShape::ColResize => b"\x1b]22;ew-resize\x1b\\",
+        PointerShape::RowResize => b"\x1b]22;ns-resize\x1b\\",
+    }
+}
+
+/// Remembers the pointer shape last sent to the terminal, so the escape
+/// is written only when the wanted shape changes rather than per frame.
+#[derive(Debug, Default)]
+struct PointerTracker {
+    /// `None` while the shown shape is unknown: before the first send,
+    /// and after a failed one, whose bytes may have reached the terminal
+    /// in part.
+    shown: Option<PointerShape>,
+}
+
+impl PointerTracker {
+    /// Show `shape` unless it is already shown.
+    fn sync(&mut self, out: &mut impl Write, shape: PointerShape) -> io::Result<()> {
+        if self.shown == Some(shape) {
+            return Ok(());
+        }
+        self.shown = None;
+        out.write_all(pointer_escape(shape))?;
+        out.flush()?;
+        self.shown = Some(shape);
+        Ok(())
+    }
+
+    /// Entering the TUI always sends the default, clearing a shape an
+    /// earlier process may have left behind.
+    fn enter(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.shown = None;
+        self.sync(out, PointerShape::Default)
+    }
+
+    /// Leaving the TUI puts the pointer back to the default.
+    fn reset(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.sync(out, PointerShape::Default)
+    }
+}
+
+/// Whether the TUI owns the terminal. Process-wide so the panic hook,
+/// which runs outside any `TuiTerminal`, leaves a terminal that was
+/// already restored (after quit, or while suspended) alone. Taking it
+/// with `swap` makes exactly one of `stop()`, `Drop` and the hook tear
+/// down.
+static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Undo the TUI's terminal setup. Callers reset the pointer first.
+///
+/// Attempts every step even when an earlier one fails: skipping the rest
+/// would leave raw mode or the alternate screen inconsistent for
+/// whoever runs next. The first error is returned.
+fn teardown(out: &mut impl Write) -> io::Result<()> {
+    let results = [
+        execute!(out, DisableMouseCapture),
+        execute!(out, LeaveAlternateScreen),
+        disable_raw_mode(),
+        execute!(out, Show),
+    ];
+    results.into_iter().collect()
+}
+
+/// The panic hook's restore: tear down only a TUI that is still up.
+fn restore_after_panic(out: &mut impl Write) {
+    if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
+        let _ = out.write_all(pointer_escape(PointerShape::Default));
+        let _ = teardown(out);
+    }
+}
+
+/// Restore the terminal before the previous panic hook reports.
+///
+/// Only for builds that abort on panic: they skip `Drop`, but the hook
+/// still runs first, and restoring before the report keeps the panic
+/// message on the normal screen instead of the discarded alternate one.
+/// Unwinding builds restore through `Drop`, and must not tear down for
+/// a panic in a spawned task, which tokio catches while the TUI runs on.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        restore_after_panic(&mut io::stdout());
+        previous(info);
+    }));
+}
+
 pub struct TuiTerminal {
     terminal: Terminal<NoColorBackend<CrosstermBackend<Stdout>>>,
-    active: bool,
+    pointer: PointerTracker,
 }
 
 impl TuiTerminal {
@@ -138,7 +236,9 @@ impl TuiTerminal {
     ///
     /// Enables raw mode, enters the alternate screen and captures the
     /// mouse, so borders are draggable and clicks and wheel reach the
-    /// app. Capture is released again on [`TuiTerminal::stop`].
+    /// app. Capture is released again on [`TuiTerminal::stop`], or by
+    /// the panic hook this installs, since release builds abort on panic
+    /// without running `Drop`.
     ///
     /// # Errors
     /// Returns an error if enabling raw mode or entering alternate screen fails.
@@ -160,10 +260,18 @@ impl TuiTerminal {
 
         let backend = CrosstermBackend::new(stdout);
         match Terminal::new(NoColorBackend::new(backend)) {
-            Ok(terminal) => Ok(Self {
-                terminal,
-                active: true,
-            }),
+            Ok(terminal) => {
+                let mut tui = Self {
+                    terminal,
+                    pointer: PointerTracker::default(),
+                };
+                TUI_ACTIVE.store(true, Ordering::SeqCst);
+                tui.enter_pointer();
+                if cfg!(panic = "abort") {
+                    install_panic_hook();
+                }
+                Ok(tui)
+            }
             Err(e) => {
                 let _ = execute!(std::io::stdout(), DisableMouseCapture);
                 let _ = execute!(std::io::stdout(), LeaveAlternateScreen);
@@ -185,7 +293,7 @@ impl TuiTerminal {
     /// mode is disabled before returning, mirroring `new()`'s rollback.
     #[cfg(unix)]
     pub fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if !self.active {
+        if !TUI_ACTIVE.load(Ordering::SeqCst) {
             enable_raw_mode()?;
 
             if let Err(e) = execute!(self.backend_mut(), EnterAlternateScreen, EnableMouseCapture) {
@@ -198,7 +306,8 @@ impl TuiTerminal {
                 return Err(Box::new(e));
             }
 
-            self.active = true;
+            TUI_ACTIVE.store(true, Ordering::SeqCst);
+            self.enter_pointer();
         }
         Ok(())
     }
@@ -212,41 +321,10 @@ impl TuiTerminal {
     /// # Errors
     /// Returns an error if any cleanup operation fails.
     pub fn stop(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active {
-            self.active = false;
-            // Attempt every cleanup step even when an earlier one fails:
-            // skipping the rest would leave raw mode or the alternate
-            // screen inconsistent for whoever runs next. The first
-            // error is reported.
-            let mut first_error = None;
-
-            if let Err(e) = execute!(self.backend_mut(), DisableMouseCapture)
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = execute!(self.backend_mut(), LeaveAlternateScreen)
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = disable_raw_mode()
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = self.terminal.show_cursor()
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Some(e) = first_error {
-                return Err(e);
-            }
+        if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
+            let pointer = self.pointer.reset(self.terminal.backend_mut().inner_mut());
+            let rest = teardown(self.backend_mut());
+            pointer.and(rest)?;
         }
         Ok(())
     }
@@ -300,6 +378,25 @@ impl TuiTerminal {
         Ok(())
     }
 
+    /// Show the app's wanted pointer shape, after a frame was drawn.
+    ///
+    /// # Errors
+    /// Returns an error if writing the escape fails; the next call then
+    /// sends it again.
+    pub fn sync_pointer(&mut self, shape: PointerShape) -> io::Result<()> {
+        self.pointer
+            .sync(self.terminal.backend_mut().inner_mut(), shape)
+    }
+
+    /// Send the default pointer on entering the TUI. A failure is only
+    /// logged: the shape is then unknown, so the next sync or reset
+    /// sends again.
+    fn enter_pointer(&mut self) {
+        if let Err(e) = self.pointer.enter(self.terminal.backend_mut().inner_mut()) {
+            log::debug!("Failed to reset the mouse pointer shape: {}", e);
+        }
+    }
+
     fn backend_mut(&mut self) -> &mut CrosstermBackend<Stdout> {
         self.terminal.backend_mut().inner_mut()
     }
@@ -307,11 +404,9 @@ impl TuiTerminal {
 
 impl Drop for TuiTerminal {
     fn drop(&mut self) {
-        if self.active {
-            let _ = execute!(self.backend_mut(), DisableMouseCapture);
-            let _ = execute!(self.backend_mut(), LeaveAlternateScreen);
-            let _ = disable_raw_mode();
-            let _ = self.terminal.show_cursor();
+        if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
+            let _ = self.pointer.reset(self.terminal.backend_mut().inner_mut());
+            let _ = teardown(self.backend_mut());
         }
     }
 }
@@ -325,6 +420,139 @@ mod tests {
     use std::rc::Rc;
 
     use ratatui::style::{Modifier, Style};
+
+    use crate::mouse::PointerShape;
+
+    /// Writer that fails every write, standing in for a broken terminal.
+    struct FailingWriter;
+
+    impl io::Write for FailingWriter {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::other("broken pipe"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_panic_restore_tears_down_only_an_active_tui() {
+        TUI_ACTIVE.store(true, Ordering::SeqCst);
+        let mut out = Vec::new();
+        restore_after_panic(&mut out);
+        assert!(out.starts_with(pointer_escape(PointerShape::Default)));
+        assert!(!TUI_ACTIVE.load(Ordering::SeqCst));
+
+        // Windows consoles without ANSI support get the teardown as
+        // console API calls instead of bytes, so only Unix pins them.
+        #[cfg(unix)]
+        {
+            let mut expected = pointer_escape(PointerShape::Default).to_vec();
+            crossterm::queue!(expected, DisableMouseCapture, LeaveAlternateScreen, Show).unwrap();
+            assert_eq!(out, expected);
+        }
+
+        // Already restored (after quit, or while suspended): untouched.
+        let mut out = Vec::new();
+        restore_after_panic(&mut out);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn test_pointer_escape_encodes_osc22_shapes() {
+        assert_eq!(
+            pointer_escape(PointerShape::Default),
+            b"\x1b]22;default\x1b\\"
+        );
+        assert_eq!(
+            pointer_escape(PointerShape::ColResize),
+            b"\x1b]22;ew-resize\x1b\\"
+        );
+        assert_eq!(
+            pointer_escape(PointerShape::RowResize),
+            b"\x1b]22;ns-resize\x1b\\"
+        );
+    }
+
+    #[test]
+    fn test_pointer_tracker_writes_only_on_change() {
+        let mut tracker = PointerTracker::default();
+        let mut out = Vec::new();
+        tracker.enter(&mut out).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::Default));
+
+        out.clear();
+        tracker.sync(&mut out, PointerShape::Default).unwrap();
+        assert!(out.is_empty(), "unchanged shape must not be resent");
+
+        tracker.sync(&mut out, PointerShape::RowResize).unwrap();
+        tracker.sync(&mut out, PointerShape::RowResize).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::RowResize));
+
+        out.clear();
+        tracker.sync(&mut out, PointerShape::ColResize).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::ColResize));
+    }
+
+    #[test]
+    fn test_pointer_tracker_enter_always_sends_default() {
+        let mut tracker = PointerTracker::default();
+        let mut out = Vec::new();
+        tracker.enter(&mut out).unwrap();
+        tracker.enter(&mut out).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::Default).repeat(2));
+    }
+
+    #[test]
+    fn test_pointer_tracker_reset_sends_default_only_when_needed() {
+        let mut tracker = PointerTracker::default();
+        let mut out = Vec::new();
+        tracker.enter(&mut out).unwrap();
+        out.clear();
+        tracker.reset(&mut out).unwrap();
+        assert!(out.is_empty(), "default already shown");
+
+        tracker.sync(&mut out, PointerShape::ColResize).unwrap();
+        out.clear();
+        tracker.reset(&mut out).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::Default));
+
+        // A fresh tracker has never sent anything: the shown shape is
+        // unknown, so reset sends.
+        let mut out = Vec::new();
+        PointerTracker::default().reset(&mut out).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::Default));
+    }
+
+    #[test]
+    fn test_pointer_tracker_failed_write_leaves_shape_unknown() {
+        let mut tracker = PointerTracker::default();
+        let mut out = Vec::new();
+        tracker.enter(&mut out).unwrap();
+        tracker.sync(&mut out, PointerShape::RowResize).unwrap();
+
+        assert!(
+            tracker
+                .sync(&mut FailingWriter, PointerShape::Default)
+                .is_err()
+        );
+
+        // The failed escape may have reached the terminal in part, so
+        // the same shape and the reset both send again.
+        out.clear();
+        tracker.sync(&mut out, PointerShape::Default).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::Default));
+
+        assert!(
+            tracker
+                .sync(&mut FailingWriter, PointerShape::RowResize)
+                .is_err()
+        );
+        out.clear();
+        tracker.reset(&mut out).unwrap();
+        assert_eq!(out, pointer_escape(PointerShape::Default));
+    }
 
     #[derive(Debug, Default)]
     struct RecordingBackend {

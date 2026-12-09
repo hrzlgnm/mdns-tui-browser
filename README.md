@@ -343,6 +343,7 @@ selection needs <kbd>Shift</kbd> held.
 - Drag the border between the service types panel and the panes to its right - resize the panel
 - Drag the border between the services list and the details pane - resize the services list
 - Grabbable borders highlight while pointed at or dragged
+- Terminals that support the OSC 22 pointer-shape escape (e.g. kitty, foot, ghostty, WezTerm) also show a resize pointer over grabbable borders and while dragging a border; others ignore it
 - Click a service or service type to select it
 - Wheel over a pane scrolls it (services and types move the selection, details scrolls the viewport)
 - Wheel scrolls the help and metrics popups while they are open
