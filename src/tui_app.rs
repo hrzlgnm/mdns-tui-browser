@@ -994,6 +994,16 @@ impl AppState {
         self.hover_divider = mouse::divider_at(&self.pane_rects, col, row);
     }
 
+    /// The terminal lost focus: a drag's button release may go to another
+    /// window and never arrive, so drag and hover end here. Returns
+    /// whether that changed what is shown.
+    fn handle_focus_lost(&mut self) -> bool {
+        let was_active =
+            self.drag_divider != mouse::Divider::None || self.hover_divider != mouse::Divider::None;
+        self.release_seam();
+        was_active
+    }
+
     /// The seam currently offered for resizing: the dragged one, else
     /// the hovered one, and none while an overlay owns the mouse.
     fn active_divider(&self) -> mouse::Divider {
@@ -4035,6 +4045,12 @@ pub async fn run_tui(
                             let mut state = state.write().await;
                             state.handle_mouse_event(mouse);
                             let _ = notification_sender.send(Notification::UserInput);
+                        }
+                        Event::FocusLost => {
+                            let changed = state.write().await.handle_focus_lost();
+                            if changed {
+                                let _ = notification_sender.send(Notification::UserInput);
+                            }
                         }
                         _ => {}
                     }
@@ -11238,6 +11254,50 @@ mod tests {
         let before = state.types_width_pct;
         state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col + 20, row));
         assert_eq!(state.types_width_pct, before);
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+    }
+
+    #[test]
+    fn test_focus_lost_mid_drag_ends_drag_on_each_seam() {
+        for seam in [vertical_seam, horizontal_seam] {
+            let mut state = create_mouse_test_state();
+            let (col, row) = seam(&state);
+            state.handle_mouse_event(mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                col,
+                row,
+            ));
+            assert_ne!(state.pointer_shape(), PointerShape::Default);
+
+            assert!(state.handle_focus_lost(), "an ended drag needs a redraw");
+            assert_eq!(state.pointer_shape(), PointerShape::Default);
+            assert_border_resize_highlight(&state, col, row, false);
+
+            // The release went to another window: a buttonless move
+            // must not resize.
+            let (types_before, services_before) =
+                (state.types_width_pct, state.services_height_pct);
+            state.handle_mouse_event(mouse_event(MouseEventKind::Moved, 50, 30));
+            assert_eq!(state.types_width_pct, types_before);
+            assert_eq!(state.services_height_pct, services_before);
+        }
+    }
+
+    #[test]
+    fn test_focus_lost_while_hovering_clears_hover() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert!(state.handle_focus_lost());
+        assert_eq!(state.hover_divider, mouse::Divider::None);
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+    }
+
+    #[test]
+    fn test_focus_lost_at_rest_needs_no_redraw() {
+        let mut state = create_mouse_test_state();
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, 50, 20));
+        assert!(!state.handle_focus_lost());
         assert_eq!(state.pointer_shape(), PointerShape::Default);
     }
 

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::{
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture},
+    event::{DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -188,6 +188,16 @@ impl PointerTracker {
 /// down.
 static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// The TUI's terminal setup after raw mode, undone by [`teardown`].
+fn setup(out: &mut impl Write) -> io::Result<()> {
+    execute!(
+        out,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableFocusChange
+    )
+}
+
 /// Undo the TUI's terminal setup. Callers reset the pointer first.
 ///
 /// Attempts every step even when an earlier one fails: skipping the rest
@@ -196,6 +206,7 @@ static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
 fn teardown(out: &mut impl Write) -> io::Result<()> {
     let results = [
         execute!(out, DisableMouseCapture),
+        execute!(out, DisableFocusChange),
         execute!(out, LeaveAlternateScreen),
         disable_raw_mode(),
         execute!(out, Show),
@@ -236,25 +247,22 @@ impl TuiTerminal {
     ///
     /// Enables raw mode, enters the alternate screen and captures the
     /// mouse, so borders are draggable and clicks and wheel reach the
-    /// app. Capture is released again on [`TuiTerminal::stop`], or by
-    /// the panic hook this installs, since release builds abort on panic
-    /// without running `Drop`.
+    /// app. Focus reporting comes with capture: a drag's button release
+    /// can go to another window, so losing focus ends the drag. Both are
+    /// released again on [`TuiTerminal::stop`], or by the panic hook this
+    /// installs, since release builds abort on panic without running
+    /// `Drop`.
     ///
     /// # Errors
-    /// Returns an error if enabling raw mode or entering alternate screen fails.
-    /// On failure, capture is released, the alternate screen is left and raw
-    /// mode is disabled before returning, mirroring `start()`'s rollback.
+    /// Returns an error if enabling raw mode, entering the alternate
+    /// screen, capturing the mouse or enabling focus reporting fails.
+    /// On failure, everything applied so far is torn down before returning.
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
         enable_raw_mode()?;
 
         let mut stdout = std::io::stdout();
-        if let Err(e) = execute!(stdout, EnterAlternateScreen, EnableMouseCapture) {
-            // Roll back everything the failed setup may have applied:
-            // release capture, leave the alternate screen, then raw
-            // mode, mirroring `start()`'s rollback below.
-            let _ = execute!(stdout, DisableMouseCapture);
-            let _ = execute!(stdout, LeaveAlternateScreen);
-            let _ = disable_raw_mode();
+        if let Err(e) = setup(&mut stdout) {
+            let _ = teardown(&mut stdout);
             return Err(Box::new(e));
         }
 
@@ -273,9 +281,7 @@ impl TuiTerminal {
                 Ok(tui)
             }
             Err(e) => {
-                let _ = execute!(std::io::stdout(), DisableMouseCapture);
-                let _ = execute!(std::io::stdout(), LeaveAlternateScreen);
-                let _ = disable_raw_mode();
+                let _ = teardown(&mut std::io::stdout());
                 Err(Box::new(e))
             }
         }
@@ -284,25 +290,20 @@ impl TuiTerminal {
     /// Starts (or restarts) the TUI mode.
     ///
     /// Re-enables raw mode, re-enters the alternate screen and
-    /// re-captures the mouse if currently stopped.
+    /// re-captures the mouse (with focus reporting) if currently stopped.
     /// This is useful for pausing and resuming the TUI.
     ///
     /// # Errors
-    /// Returns an error if enabling raw mode or entering alternate screen fails.
-    /// On failure, capture is released, the alternate screen is left and raw
-    /// mode is disabled before returning, mirroring `new()`'s rollback.
+    /// Returns an error if enabling raw mode, entering the alternate
+    /// screen, capturing the mouse or enabling focus reporting fails.
+    /// On failure, everything applied so far is torn down before returning.
     #[cfg(unix)]
     pub fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if !TUI_ACTIVE.load(Ordering::SeqCst) {
             enable_raw_mode()?;
 
-            if let Err(e) = execute!(self.backend_mut(), EnterAlternateScreen, EnableMouseCapture) {
-                // Roll back everything the failed start may have
-                // applied: release capture, leave the alternate screen,
-                // then raw mode, mirroring `new()`'s rollback.
-                let _ = execute!(self.backend_mut(), DisableMouseCapture);
-                let _ = execute!(self.backend_mut(), LeaveAlternateScreen);
-                let _ = disable_raw_mode();
+            if let Err(e) = setup(self.backend_mut()) {
+                let _ = teardown(self.backend_mut());
                 return Err(Box::new(e));
             }
 
@@ -449,7 +450,14 @@ mod tests {
         #[cfg(unix)]
         {
             let mut expected = pointer_escape(PointerShape::Default).to_vec();
-            crossterm::queue!(expected, DisableMouseCapture, LeaveAlternateScreen, Show).unwrap();
+            crossterm::queue!(
+                expected,
+                DisableMouseCapture,
+                DisableFocusChange,
+                LeaveAlternateScreen,
+                Show
+            )
+            .unwrap();
             assert_eq!(out, expected);
         }
 
