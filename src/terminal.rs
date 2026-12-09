@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::{
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture},
+    event::{DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -196,6 +196,7 @@ static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
 fn teardown(out: &mut impl Write) -> io::Result<()> {
     let results = [
         execute!(out, DisableMouseCapture),
+        execute!(out, DisableFocusChange),
         execute!(out, LeaveAlternateScreen),
         disable_raw_mode(),
         execute!(out, Show),
@@ -236,7 +237,8 @@ impl TuiTerminal {
     ///
     /// Enables raw mode, enters the alternate screen and captures the
     /// mouse, so borders are draggable and clicks and wheel reach the
-    /// app. Capture is released again on [`TuiTerminal::stop`], or by
+    /// app. Focus reporting comes with capture: a drag's button release
+    /// can go to another window, so losing focus ends the drag. Capture is released again on [`TuiTerminal::stop`], or by
     /// the panic hook this installs, since release builds abort on panic
     /// without running `Drop`.
     ///
@@ -247,7 +249,12 @@ impl TuiTerminal {
         enable_raw_mode()?;
 
         let mut stdout = std::io::stdout();
-        if let Err(e) = execute!(stdout, EnterAlternateScreen, EnableMouseCapture) {
+        if let Err(e) = execute!(
+            stdout,
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableFocusChange
+        ) {
             // Roll back everything the failed setup may have applied.
             let _ = teardown(&mut stdout);
             return Err(Box::new(e));
@@ -277,7 +284,7 @@ impl TuiTerminal {
     /// Starts (or restarts) the TUI mode.
     ///
     /// Re-enables raw mode, re-enters the alternate screen and
-    /// re-captures the mouse if currently stopped.
+    /// re-captures the mouse (with focus reporting) if currently stopped.
     /// This is useful for pausing and resuming the TUI.
     ///
     /// # Errors
@@ -288,7 +295,12 @@ impl TuiTerminal {
         if !TUI_ACTIVE.load(Ordering::SeqCst) {
             enable_raw_mode()?;
 
-            if let Err(e) = execute!(self.backend_mut(), EnterAlternateScreen, EnableMouseCapture) {
+            if let Err(e) = execute!(
+                self.backend_mut(),
+                EnterAlternateScreen,
+                EnableMouseCapture,
+                EnableFocusChange
+            ) {
                 // Roll back everything the failed start may have applied.
                 let _ = teardown(self.backend_mut());
                 return Err(Box::new(e));
@@ -437,7 +449,14 @@ mod tests {
         #[cfg(unix)]
         {
             let mut expected = pointer_escape(PointerShape::Default).to_vec();
-            crossterm::queue!(expected, DisableMouseCapture, LeaveAlternateScreen, Show).unwrap();
+            crossterm::queue!(
+                expected,
+                DisableMouseCapture,
+                DisableFocusChange,
+                LeaveAlternateScreen,
+                Show
+            )
+            .unwrap();
             assert_eq!(out, expected);
         }
 
