@@ -1269,20 +1269,12 @@ impl AppState {
 
         // Record last-frame pane geometry so mouse hit-testing acts on
         // the frame as drawn.
-        let pane_rects = mouse::PaneRects {
+        self.pane_rects = mouse::PaneRects {
             body: layout.body,
             types: layout.left_panel,
             services: layout.services_area,
             details: layout.details_area,
         };
-        // A hover was hit-tested against the old geometry: once the seams
-        // move under a still pointer it may name a seam the pointer is
-        // no longer on, so it waits for the next mouse event. A drag
-        // moves the seams itself and keeps its seam.
-        if pane_rects != self.pane_rects && self.drag_divider == mouse::Divider::None {
-            self.hover_divider = mouse::Divider::None;
-        }
-        self.pane_rects = pane_rects;
 
         // Update state with current visible counts
         self.types_scroll.visible_items = visible_counts.types;
@@ -11030,47 +11022,6 @@ mod tests {
         assert_eq!(state.pointer_shape(), PointerShape::RowResize);
         state.handle_mouse_event(mouse_event(MouseEventKind::Drag(MouseButton::Left), 50, 20));
         assert_eq!(state.pointer_shape(), PointerShape::Default);
-    }
-
-    #[test]
-    fn test_pointer_shape_drops_idle_hover_when_layout_changes() {
-        let mut state = create_mouse_test_state();
-        let (col, row) = horizontal_seam(&state);
-        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
-        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
-
-        // Switching to the empty service type shrinks the services list
-        // under the still pointer, which now rests in the details pane.
-        let before = state.pane_rects;
-        state.handle_key_event(KeyEvent::from(KeyCode::Char('l')));
-        state.handle_key_event(KeyEvent::from(KeyCode::Char('l')));
-        state.prepare_for_rendering(ratatui::layout::Rect::new(0, 0, 100, 40));
-        assert_ne!(state.pane_rects, before, "the layout must have changed");
-        assert_eq!(state.pointer_shape(), PointerShape::Default);
-        assert_border_resize_highlight(&state, col, row, false);
-    }
-
-    #[test]
-    fn test_pointer_shape_survives_layout_change_during_drag() {
-        let mut state = create_mouse_test_state();
-        let (col, row) = horizontal_seam(&state);
-        state.handle_mouse_event(mouse_event(
-            MouseEventKind::Down(MouseButton::Left),
-            col,
-            row,
-        ));
-        state.handle_mouse_event(mouse_event(
-            MouseEventKind::Drag(MouseButton::Left),
-            col,
-            row + 6,
-        ));
-        let before = state.pane_rects;
-        state.prepare_for_rendering(ratatui::layout::Rect::new(0, 0, 100, 40));
-        assert_ne!(
-            state.pane_rects, before,
-            "the drag must have moved the seam"
-        );
-        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
     }
 
     #[test]
