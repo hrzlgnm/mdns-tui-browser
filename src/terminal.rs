@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::{self, Stdout, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::{
     cursor::Show,
@@ -180,31 +181,53 @@ impl PointerTracker {
     }
 }
 
-/// Write what undoes the TUI's terminal setup, as `stop()` does, minus
-/// raw mode. Errors are ignored: there is nothing left to report them to.
-fn write_panic_restore(out: &mut impl Write) {
-    let _ = out.write_all(pointer_escape(PointerShape::Default));
-    let _ = execute!(out, DisableMouseCapture, LeaveAlternateScreen, Show);
+/// Whether the TUI owns the terminal. A process-wide flag rather than a
+/// `TuiTerminal` field because the panic hook, which runs outside any
+/// `TuiTerminal`, must not tear down a terminal that was already
+/// restored (after quit, or while suspended). Taking it with `swap`
+/// makes exactly one of `stop()`, `Drop` and the hook tear down.
+static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Undo the TUI's terminal setup, after the pointer reset.
+///
+/// Attempts every step even when an earlier one fails: skipping the rest
+/// would leave raw mode or the alternate screen inconsistent for
+/// whoever runs next. The first error is returned.
+fn teardown(out: &mut impl Write) -> io::Result<()> {
+    let results = [
+        execute!(out, DisableMouseCapture),
+        execute!(out, LeaveAlternateScreen),
+        disable_raw_mode(),
+        execute!(out, Show),
+    ];
+    results.into_iter().collect()
+}
+
+/// The panic hook's restore: tear down only a TUI that is still up.
+fn restore_after_panic(out: &mut impl Write) {
+    if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
+        let _ = out.write_all(pointer_escape(PointerShape::Default));
+        let _ = teardown(out);
+    }
 }
 
 /// Restore the terminal before the previous panic hook reports.
 ///
-/// Release builds abort on panic, skipping `Drop`, but the hook still
-/// runs first. Restoring before the report also keeps the panic message
-/// on the normal screen instead of the alternate one, which the terminal
-/// discards.
+/// Only for builds that abort on panic: they skip `Drop`, but the hook
+/// still runs first, and restoring before the report keeps the panic
+/// message on the normal screen instead of the discarded alternate one.
+/// Unwinding builds restore through `Drop`, and must not tear down for
+/// a panic in a spawned task, which tokio catches while the TUI runs on.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        write_panic_restore(&mut io::stdout());
-        let _ = disable_raw_mode();
+        restore_after_panic(&mut io::stdout());
         previous(info);
     }));
 }
 
 pub struct TuiTerminal {
     terminal: Terminal<NoColorBackend<CrosstermBackend<Stdout>>>,
-    active: bool,
     pointer: PointerTracker,
 }
 
@@ -240,11 +263,13 @@ impl TuiTerminal {
             Ok(terminal) => {
                 let mut tui = Self {
                     terminal,
-                    active: true,
                     pointer: PointerTracker::default(),
                 };
+                TUI_ACTIVE.store(true, Ordering::SeqCst);
                 tui.enter_pointer();
-                install_panic_hook();
+                if cfg!(panic = "abort") {
+                    install_panic_hook();
+                }
                 Ok(tui)
             }
             Err(e) => {
@@ -268,7 +293,7 @@ impl TuiTerminal {
     /// mode is disabled before returning, mirroring `new()`'s rollback.
     #[cfg(unix)]
     pub fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if !self.active {
+        if !TUI_ACTIVE.load(Ordering::SeqCst) {
             enable_raw_mode()?;
 
             if let Err(e) = execute!(self.backend_mut(), EnterAlternateScreen, EnableMouseCapture) {
@@ -281,7 +306,7 @@ impl TuiTerminal {
                 return Err(Box::new(e));
             }
 
-            self.active = true;
+            TUI_ACTIVE.store(true, Ordering::SeqCst);
             self.enter_pointer();
         }
         Ok(())
@@ -296,45 +321,10 @@ impl TuiTerminal {
     /// # Errors
     /// Returns an error if any cleanup operation fails.
     pub fn stop(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active {
-            self.active = false;
-            // Attempt every cleanup step even when an earlier one fails:
-            // skipping the rest would leave raw mode or the alternate
-            // screen inconsistent for whoever runs next. The first
-            // error is reported.
-            let mut first_error = None;
-
-            if let Err(e) = self.pointer.reset(self.terminal.backend_mut().inner_mut()) {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = execute!(self.backend_mut(), DisableMouseCapture)
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = execute!(self.backend_mut(), LeaveAlternateScreen)
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = disable_raw_mode()
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Err(e) = self.terminal.show_cursor()
-                && first_error.is_none()
-            {
-                first_error = Some(e.into());
-            }
-
-            if let Some(e) = first_error {
-                return Err(e);
-            }
+        if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
+            let pointer = self.pointer.reset(self.terminal.backend_mut().inner_mut());
+            let rest = teardown(self.backend_mut());
+            pointer.and(rest)?;
         }
         Ok(())
     }
@@ -413,12 +403,9 @@ impl TuiTerminal {
 
 impl Drop for TuiTerminal {
     fn drop(&mut self) {
-        if self.active {
+        if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
             let _ = self.pointer.reset(self.terminal.backend_mut().inner_mut());
-            let _ = execute!(self.backend_mut(), DisableMouseCapture);
-            let _ = execute!(self.backend_mut(), LeaveAlternateScreen);
-            let _ = disable_raw_mode();
-            let _ = self.terminal.show_cursor();
+            let _ = teardown(self.backend_mut());
         }
     }
 }
@@ -449,19 +436,20 @@ mod tests {
     }
 
     #[test]
-    fn test_panic_restore_sequence_undoes_tui_setup() {
-        let mut out = Vec::new();
-        write_panic_restore(&mut out);
-
+    fn test_panic_restore_tears_down_only_an_active_tui() {
         let mut expected = pointer_escape(PointerShape::Default).to_vec();
-        crossterm::queue!(
-            expected,
-            DisableMouseCapture,
-            LeaveAlternateScreen,
-            crossterm::cursor::Show
-        )
-        .unwrap();
+        crossterm::queue!(expected, DisableMouseCapture, LeaveAlternateScreen, Show).unwrap();
+
+        TUI_ACTIVE.store(true, Ordering::SeqCst);
+        let mut out = Vec::new();
+        restore_after_panic(&mut out);
         assert_eq!(out, expected);
+        assert!(!TUI_ACTIVE.load(Ordering::SeqCst));
+
+        // Already restored (after quit, or while suspended): untouched.
+        let mut out = Vec::new();
+        restore_after_panic(&mut out);
+        assert!(out.is_empty());
     }
 
     #[test]
