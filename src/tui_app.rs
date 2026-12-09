@@ -344,9 +344,9 @@ struct AppState {
     /// Divider under the mouse cursor, for the resize highlight. Kept
     /// in sync with the last known pointer position; render-only.
     hover_divider: mouse::Divider,
-    /// Last known pointer position, while it counts for hover. Seams
-    /// can move under a still pointer (a drag released before the next
-    /// frame, a services list growing), so each frame re-tests it.
+    /// Last known pointer cell, cleared with the hover. Seams can move
+    /// under a still pointer (a drag released before the next frame, a
+    /// services list growing), so each frame re-tests it.
     hover_pos: Option<(u16, u16)>,
     /// Types panel share of the body width once the user dragged its
     /// seam; `None` keeps the content-fit default.
@@ -978,6 +978,16 @@ impl AppState {
         self.hover_pos = None;
     }
 
+    /// The terminal was resized: the grid reflows under the pointer, so
+    /// its last cell no longer says where it is. Hover waits for the next
+    /// mouse event; a drag keeps its seam.
+    fn handle_terminal_resize(&mut self) {
+        self.hover_pos = None;
+        if self.drag_divider == mouse::Divider::None {
+            self.hover_divider = mouse::Divider::None;
+        }
+    }
+
     /// Hover the pointer at (col, row) against the last frame's panes.
     fn hover_at(&mut self, col: u16, row: u16) {
         self.hover_pos = Some((col, row));
@@ -1066,6 +1076,7 @@ impl AppState {
             mode => {
                 self.apply_drag(mode, col, row);
                 self.hover_divider = mode;
+                self.hover_pos = Some((col, row));
             }
         }
     }
@@ -4017,6 +4028,7 @@ pub async fn run_tui(
                             }
                         }
                         Event::Resize(_, _) => {
+                            state.write().await.handle_terminal_resize();
                             let _ = notification_sender.send(Notification::UserInput);
                         }
                         Event::Mouse(mouse) => {
@@ -11116,6 +11128,38 @@ mod tests {
             "the drag must have moved the seam"
         );
         assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+    }
+
+    #[test]
+    fn test_terminal_resize_drops_hover_until_next_mouse_event() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+
+        // The grid reflows under the pointer, so its old cell says
+        // nothing about where it is now.
+        state.handle_terminal_resize();
+        state.prepare_for_rendering(Rect::new(0, 0, 80, 30));
+        assert_eq!(state.pointer_shape(), PointerShape::Default);
+
+        let (col, row) = horizontal_seam(&state);
+        state.handle_mouse_event(mouse_event(MouseEventKind::Moved, col, row));
+        assert_eq!(state.pointer_shape(), PointerShape::RowResize);
+    }
+
+    #[test]
+    fn test_terminal_resize_keeps_active_drag() {
+        let mut state = create_mouse_test_state();
+        let (col, row) = vertical_seam(&state);
+        state.handle_mouse_event(mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            col,
+            row,
+        ));
+        state.handle_terminal_resize();
+        state.prepare_for_rendering(Rect::new(0, 0, 80, 30));
+        assert_eq!(state.pointer_shape(), PointerShape::ColResize);
     }
 
     #[test]
