@@ -255,7 +255,6 @@ impl TuiTerminal {
             EnableMouseCapture,
             EnableFocusChange
         ) {
-            // Roll back everything the failed setup may have applied.
             let _ = teardown(&mut stdout);
             return Err(Box::new(e));
         }
@@ -301,7 +300,6 @@ impl TuiTerminal {
                 EnableMouseCapture,
                 EnableFocusChange
             ) {
-                // Roll back everything the failed start may have applied.
                 let _ = teardown(self.backend_mut());
                 return Err(Box::new(e));
             }
