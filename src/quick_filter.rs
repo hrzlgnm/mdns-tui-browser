@@ -493,3 +493,38 @@ impl QuickFilter {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![forbid(unsafe_code)]
+
+    use super::{MatchTier, Relevance, windows_of};
+
+    fn relevance(tier: MatchTier, score: u16) -> Relevance {
+        Relevance { tier, score }
+    }
+
+    #[test]
+    fn test_best_of_keeps_better_tier_from_either_side() {
+        let better = relevance(MatchTier::Contiguous, 1);
+        let worse = relevance(MatchTier::Fuzzy, 99);
+        assert_eq!(better.best_of(worse).tier, MatchTier::Contiguous);
+        assert_eq!(worse.best_of(better).tier, MatchTier::Contiguous);
+        assert_eq!(better.best_of(worse).score, 1);
+    }
+
+    #[test]
+    fn test_best_of_equal_tier_keeps_higher_score() {
+        let low = relevance(MatchTier::Typo, 3);
+        let high = relevance(MatchTier::Typo, 9);
+        assert_eq!(low.best_of(high).score, 9);
+        assert_eq!(high.best_of(low).score, 9);
+    }
+
+    #[test]
+    fn test_windows_of_truncates_at_char_boundary() {
+        let windows: Vec<&str> = windows_of("aébcdef", "ab", 2).collect();
+        assert!(windows.contains(&"a"), "windows: {windows:?}");
+        assert!(windows.iter().all(|w| w.len() <= 2));
+    }
+}

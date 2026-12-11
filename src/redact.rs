@@ -188,6 +188,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_shannon_entropy_empty_string_is_zero() {
+        assert_eq!(shannon_entropy(""), 0.0);
+    }
+
+    #[test]
+    fn test_is_public_host_empty_and_single_label_are_private() {
+        assert!(!is_public_host(""));
+        assert!(!is_public_host("printer"));
+        assert!(!is_public_host("myhost.local."));
+    }
+
+    #[test]
     fn test_redact_txt_value_fingerprints_redacted_keys_kept() {
         assert_eq!(
             redact_txt_value("id=328FEBD442638273B38340E9AFE1E9CB"),

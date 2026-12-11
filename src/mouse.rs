@@ -247,6 +247,11 @@ mod tests {
     }
 
     #[test]
+    fn test_services_height_from_pct_zero_column_height_returns_minimum() {
+        assert_eq!(services_height_from_pct(50, 0, 7, 3), 7);
+    }
+
+    #[test]
     fn test_pct_from_x_maps_column_to_percentage() {
         let body = Rect::new(0, 3, 100, 20);
         assert_eq!(pct_from_x(5, body), 5);
