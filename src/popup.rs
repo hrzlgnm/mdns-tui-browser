@@ -1837,25 +1837,31 @@ mod tests {
         empty.show(vec![]);
         terminal.draw(|f| empty.render(f, f.area())).unwrap();
         let text = rendered_text(&terminal);
-        // Zero URLs renders nothing, even though the popup is active.
         assert!(!text.contains("Select URL"), "buffer: {text}");
         assert!(text.trim().is_empty(), "buffer: {text}");
 
         let mut single = UrlSelectionPopup::new();
         single.show(vec!["http://only.example/".to_string()]);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
         terminal.draw(|f| single.render(f, f.area())).unwrap();
         let text = rendered_text(&terminal);
         assert!(text.contains("http://only.example/"), "buffer: {text}");
     }
 
     #[test]
-    fn test_url_selection_popup_render_many_urls_shows_selected_last() {
+    fn test_url_selection_popup_render_many_urls_scrolls_selected_last_into_view() {
         let urls: Vec<String> = (0..30)
             .map(|i| format!("http://host{i}.example/"))
             .collect();
         let mut popup = UrlSelectionPopup::new();
         popup.show(urls);
-        popup.selected_index = 29;
+        let terminal_area = Rect::new(0, 0, 100, 40);
+        for _ in 0..29 {
+            let down = KeyEvent::new(KeyCode::Down, crossterm::event::KeyModifiers::NONE);
+            assert!(popup.handle_key_event(down, terminal_area));
+        }
+        assert_eq!(popup.selected_index, 29);
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
 
@@ -1863,8 +1869,8 @@ mod tests {
 
         let text = rendered_text(&terminal);
         assert!(text.contains("http://host29.example/"), "buffer: {text}");
+        assert!(!text.contains("http://host0.example/"), "buffer: {text}");
     }
-
     #[test]
     fn test_popup_state_render_shows_metrics_when_help_inactive() {
         let mut state = PopupState::new();

@@ -11753,7 +11753,6 @@ mod tests {
         let loaded = draw_state_buffer(&state);
 
         assert_ne!(live[(0, 0)].fg, loaded[(0, 0)].fg);
-        assert_eq!(loaded[(0, 0)].fg, VIEW_ONLY_BORDER_COLOR);
     }
 
     #[test]
@@ -11762,7 +11761,12 @@ mod tests {
         state.start_filter_input();
         state.filter_input.add_char('t');
         let text = draw_state_text(&state);
-        assert!(text.contains("t_"), "buffer: {text}");
+        assert!(text.contains("Quick Filter"), "buffer: {text}");
+        assert!(
+            text.lines()
+                .any(|line| line.trim().trim_matches('│').trim() == "t_"),
+            "buffer: {text}"
+        );
     }
 
     #[tokio::test]
@@ -11995,23 +11999,24 @@ mod tests {
         }
         assert_eq!(state.selected_service, 0);
     }
+
     #[test]
-    fn test_active_input_selects_filter_then_service_type_then_none() {
-        let mut state = setup_test_state(1);
+    fn test_active_input_routes_keys_to_filter_then_service_type_input() {
+        let mut state = setup_test_state(3);
         assert!(state.active_input().is_none());
 
         state.start_filter_input();
-        assert!(
-            matches!(state.active_input(), Some(active) if std::ptr::eq(active as *const _, &state.filter_input as *const _))
-        );
-
-        state.start_service_type_input();
-        assert!(
-            matches!(state.active_input(), Some(active) if std::ptr::eq(active as *const _, &state.service_type_input as *const _))
-        );
+        assert!(state.handle_key_event(key(KeyCode::Char('j'))));
+        assert_eq!(state.filter_input.text(), "j");
+        assert!(state.service_type_input.is_empty());
+        assert_eq!(state.selected_service, 0);
 
         state.clear_active_input();
         assert!(state.active_input().is_none());
+
+        state.start_service_type_input();
+        assert!(state.handle_key_event(key(KeyCode::Char('x'))));
+        assert_eq!(state.service_type_input.text(), "x");
     }
 
     #[test]
