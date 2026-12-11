@@ -240,6 +240,10 @@ pub fn problems_transition_message(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use mdns_sd::ServiceDaemon;
+
     use super::*;
 
     fn membership(addr: &str, join_error: Option<&str>) -> Option<MembershipSnapshot> {
@@ -249,22 +253,55 @@ mod tests {
         })
     }
 
+    fn running_snapshot(
+        ipv4_bind_error: Option<&str>,
+        ipv6_bind_error: Option<&str>,
+        interfaces: Vec<InterfaceSnapshot>,
+    ) -> RunningSnapshot {
+        RunningSnapshot {
+            ipv4_bind_error: ipv4_bind_error.map(str::to_string),
+            ipv6_bind_error: ipv6_bind_error.map(str::to_string),
+            interfaces,
+        }
+    }
+
     fn running(
         ipv4_bind_error: Option<&str>,
         ipv6_bind_error: Option<&str>,
         interfaces: Vec<InterfaceSnapshot>,
     ) -> DaemonSnapshot {
-        DaemonSnapshot::Running(RunningSnapshot {
-            ipv4_bind_error: ipv4_bind_error.map(str::to_string),
-            ipv6_bind_error: ipv6_bind_error.map(str::to_string),
+        DaemonSnapshot::Running(running_snapshot(
+            ipv4_bind_error,
+            ipv6_bind_error,
             interfaces,
-        })
+        ))
+    }
+
+    fn details_message(text: &str) -> StatusMessage {
+        StatusMessage {
+            text: text.to_string(),
+            offers_details: true,
+        }
     }
 
     fn join_failed(version: IpVersion, interface: &str) -> Problem {
         Problem::JoinFailed {
             version,
             interface: interface.to_string(),
+        }
+    }
+
+    fn interface(
+        name: &str,
+        index: u32,
+        ipv4: Option<MembershipSnapshot>,
+        ipv6: Option<MembershipSnapshot>,
+    ) -> InterfaceSnapshot {
+        InterfaceSnapshot {
+            name: name.to_string(),
+            index,
+            ipv4,
+            ipv6,
         }
     }
 
@@ -399,5 +436,293 @@ mod tests {
     #[test]
     fn test_transition_message_healthy_stays_silent() {
         assert_eq!(problems_transition_message(&[], &[]), None);
+    }
+
+    #[test]
+    fn test_problems_both_versions_disabled_ignores_both_bind_failures() {
+        let snapshot = running(Some("v4 bind failed"), Some("v6 bind failed"), vec![]);
+        assert_eq!(snapshot.problems(true, true), Vec::<Problem>::new());
+    }
+
+    #[test]
+    fn test_problems_both_bind_failures_listed_in_version_order() {
+        let snapshot = running(Some("v4 bind failed"), Some("v6 bind failed"), vec![]);
+        assert_eq!(
+            snapshot.problems(false, false),
+            vec![
+                Problem::BindFailed(IpVersion::V4),
+                Problem::BindFailed(IpVersion::V6)
+            ]
+        );
+    }
+
+    #[test]
+    fn test_problems_healthy_without_interfaces_returns_empty() {
+        let snapshot = running(None, None, vec![]);
+        assert!(snapshot.problems(false, false).is_empty());
+    }
+
+    #[test]
+    fn test_problems_shutdown_reported_even_when_versions_disabled() {
+        assert_eq!(
+            DaemonSnapshot::Shutdown.problems(true, true),
+            vec![Problem::Shutdown]
+        );
+    }
+
+    #[test]
+    fn test_problems_join_failures_not_gated_by_disabled_versions() {
+        let snapshot = running(
+            None,
+            None,
+            vec![interface(
+                "eth0",
+                2,
+                membership("192.168.1.5", Some("join denied")),
+                membership("fe80::1", Some("join denied")),
+            )],
+        );
+        assert_eq!(
+            snapshot.problems(false, true),
+            vec![
+                join_failed(IpVersion::V4, "eth0"),
+                join_failed(IpVersion::V6, "eth0"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_problems_multiple_join_failures_same_version_preserve_interface_order() {
+        let snapshot = running(
+            None,
+            None,
+            vec![
+                interface("eth0", 2, membership("192.168.1.5", Some("gone")), None),
+                interface("wlan0", 3, membership("192.168.1.6", Some("gone")), None),
+            ],
+        );
+        assert_eq!(
+            snapshot.problems(false, false),
+            vec![
+                join_failed(IpVersion::V4, "eth0"),
+                join_failed(IpVersion::V4, "wlan0"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_problems_absent_membership_contributes_no_join_failure() {
+        let snapshot = running(
+            None,
+            None,
+            vec![interface(
+                "eth0",
+                2,
+                None,
+                membership("fe80::1", Some("join denied")),
+            )],
+        );
+        assert_eq!(
+            snapshot.problems(false, false),
+            vec![join_failed(IpVersion::V6, "eth0")]
+        );
+    }
+
+    #[test]
+    fn test_ip_version_labels_and_all_in_display_order() {
+        assert_eq!(IpVersion::ALL, [IpVersion::V4, IpVersion::V6]);
+        assert_eq!(IpVersion::V4.label(), "IPv4");
+        assert_eq!(IpVersion::V6.label(), "IPv6");
+    }
+
+    #[test]
+    fn test_interface_membership_returns_version_membership_or_none() {
+        let ipv4_only = interface("eth0", 2, membership("192.168.1.5", None), None);
+        assert_eq!(ipv4_only.membership(IpVersion::V4), ipv4_only.ipv4.as_ref());
+        assert_eq!(ipv4_only.membership(IpVersion::V6), None);
+
+        let ipv6_only = interface("wlan0", 3, None, membership("fe80::1", None));
+        assert_eq!(ipv6_only.membership(IpVersion::V4), None);
+        assert_eq!(ipv6_only.membership(IpVersion::V6), ipv6_only.ipv6.as_ref());
+    }
+
+    #[test]
+    fn test_running_bind_error_returns_version_error_or_none() {
+        let ipv4_failed = running_snapshot(Some("v4 bind failed"), None, vec![]);
+        assert_eq!(
+            ipv4_failed.bind_error(IpVersion::V4),
+            Some("v4 bind failed")
+        );
+        assert_eq!(ipv4_failed.bind_error(IpVersion::V6), None);
+
+        let ipv6_failed = running_snapshot(None, Some("v6 bind failed"), vec![]);
+        assert_eq!(ipv6_failed.bind_error(IpVersion::V4), None);
+        assert_eq!(
+            ipv6_failed.bind_error(IpVersion::V6),
+            Some("v6 bind failed")
+        );
+    }
+
+    #[test]
+    fn test_problem_display_bind_failure_ipv4_and_join_failure_ipv6() {
+        assert_eq!(
+            Problem::BindFailed(IpVersion::V4).to_string(),
+            "IPv4 socket failed to bind"
+        );
+        assert_eq!(
+            join_failed(IpVersion::V6, "wlan0").to_string(),
+            "IPv6 multicast join failed on wlan0"
+        );
+    }
+
+    #[test]
+    fn test_transition_message_two_new_problems_counts_one_more() {
+        let current = vec![
+            join_failed(IpVersion::V4, "eth0"),
+            join_failed(IpVersion::V6, "eth0"),
+        ];
+        assert_eq!(
+            problems_transition_message(&[], &current),
+            Some(details_message(
+                "mDNS: IPv4 multicast join failed on eth0 (+1 more); \
+                 press m for details"
+            ))
+        );
+    }
+
+    #[test]
+    fn test_transition_message_replaced_problems_announced_as_new() {
+        let previous = vec![join_failed(IpVersion::V6, "eth0")];
+        let current = vec![Problem::BindFailed(IpVersion::V4)];
+        assert_eq!(
+            problems_transition_message(&previous, &current),
+            Some(details_message(
+                "mDNS: IPv4 socket failed to bind; press m for details"
+            ))
+        );
+    }
+
+    #[test]
+    fn test_transition_message_recovery_from_multiple_problems_announced() {
+        let previous = vec![
+            Problem::BindFailed(IpVersion::V4),
+            join_failed(IpVersion::V6, "eth0"),
+        ];
+        assert_eq!(
+            problems_transition_message(&previous, &[]),
+            Some(StatusMessage {
+                text: "mDNS: all sockets and multicast joins are working again".to_string(),
+                offers_details: false,
+            })
+        );
+    }
+
+    #[test]
+    fn test_transition_message_reordered_problems_silent() {
+        let previous = vec![
+            Problem::BindFailed(IpVersion::V4),
+            join_failed(IpVersion::V6, "eth0"),
+        ];
+        let current = vec![
+            join_failed(IpVersion::V6, "eth0"),
+            Problem::BindFailed(IpVersion::V4),
+        ];
+        assert_eq!(problems_transition_message(&previous, &current), None);
+    }
+
+    #[test]
+    fn test_transition_message_shutdown_announced_as_new_problem() {
+        assert_eq!(
+            problems_transition_message(&[], &[Problem::Shutdown]),
+            Some(details_message(
+                "mDNS: mDNS daemon has shut down; press m for details"
+            ))
+        );
+    }
+
+    #[test]
+    fn test_transition_message_duplicate_new_problems_counted_each() {
+        let current = vec![
+            join_failed(IpVersion::V4, "eth0"),
+            join_failed(IpVersion::V4, "eth0"),
+        ];
+        assert_eq!(
+            problems_transition_message(&[], &current),
+            Some(details_message(
+                "mDNS: IPv4 multicast join failed on eth0 (+1 more); \
+                 press m for details"
+            ))
+        );
+    }
+
+    #[test]
+    fn test_from_status_shutdown_yields_shutdown_snapshot() {
+        let snapshot = DaemonSnapshot::from_status(&DaemonStatus::Shutdown);
+        assert_eq!(snapshot, Some(DaemonSnapshot::Shutdown));
+        assert_eq!(
+            snapshot
+                .expect("shutdown status converts")
+                .problems(false, false),
+            vec![Problem::Shutdown]
+        );
+    }
+
+    #[test]
+    fn test_from_status_live_daemon_running_maps_structurally() {
+        // RunningState cannot be constructed in this crate, so the only
+        // source of a running status is a real local daemon. Assert the
+        // mapping against that status, never host-specific values.
+        let daemon = ServiceDaemon::new_with_port(53535).expect("daemon starts");
+        let status = daemon
+            .status()
+            .expect("status request accepted")
+            .recv_timeout(Duration::from_secs(5))
+            .expect("daemon reports its status");
+        let _shutdown = daemon.shutdown();
+
+        let snapshot = DaemonSnapshot::from_status(&status).expect("running converts");
+        let DaemonSnapshot::Running(running) = &snapshot else {
+            panic!("running status must convert to a running snapshot");
+        };
+
+        let DaemonStatus::Running(state) = &status else {
+            panic!("live daemon must report a running status");
+        };
+        assert_eq!(
+            running.ipv4_bind_error,
+            state.ipv4_socket().bind_error().map(str::to_string)
+        );
+        assert_eq!(
+            running.ipv6_bind_error,
+            state.ipv6_socket().bind_error().map(str::to_string)
+        );
+
+        assert_eq!(running.interfaces.len(), state.enabled_intfs().len());
+        for (mapped, source) in running.interfaces.iter().zip(state.enabled_intfs()) {
+            assert_eq!(mapped.name, source.name());
+            assert_eq!(mapped.index, source.index());
+            assert_membership_matches(&mapped.ipv4, source.ipv4());
+            assert_membership_matches(&mapped.ipv6, source.ipv6());
+        }
+    }
+
+    fn assert_membership_matches(
+        mapped: &Option<MembershipSnapshot>,
+        source: Option<&mdns_sd::Membership>,
+    ) {
+        match (mapped, source) {
+            (None, None) => {}
+            (Some(mapped), Some(source)) => {
+                assert_eq!(mapped.addrs, source.addrs());
+                assert_eq!(mapped.join_error, source.join_error().map(str::to_string));
+                assert_eq!(mapped.join_error.is_none(), source.is_joined());
+            }
+            (mapped, source) => {
+                panic!(
+                    "membership presence mismatch: mapped={mapped:?} source_present={}",
+                    source.is_some()
+                );
+            }
+        }
     }
 }
