@@ -65,6 +65,7 @@ A terminal-based mDNS service browser built with Rust, using `ratatui` for the T
 ## Features
 
 - 🖥️ **Interactive TUI**: Full terminal UI with keyboard navigation
+- 🖱️ **Mouse Support**: Drag pane borders to resize (with a resize pointer on supporting terminals; a drag ends when the terminal loses focus), click to select, scroll panes and popups with the wheel, and hold Shift for the terminal's own text selection
 - 📊 **Service Details**: Display IP address with interface info, port, and TXT records
 - 🔄 **Real-time Updates**: Async architecture for live service discovery
 - ✅ **On-demand Verification**: Reconfirm a selected service with the mDNS daemon's verify query (RFC 6762 §10.4)
@@ -72,12 +73,14 @@ A terminal-based mDNS service browser built with Rust, using `ratatui` for the T
 - 🎛️ **Service Type Filtering**: Browse different service types separately
 - 🔍 **Quick Filter**: Typo-tolerant fuzzy search across all service fields, plus status keywords
 - 📋 **Advanced Sorting**: Sort by Host, Type, Name, Port, Address, or Time in both directions
-- ⚙️ **Custom Service Discovery**: Specify service types via CLI for hard-to-discover services
-- 💾 **JSON State Dump**: Export complete application state to JSON with Ctrl+J
+- ⚙️ **Custom Service Discovery**: Specify service types via CLI or add one at runtime (`a`) for hard-to-discover services
+- 💾 **JSON State Dump**: Export complete application state to a redacted JSON dump with Ctrl+J (heuristic — review before sharing) and reopen dumps view-only with `--load-state`
 - 📍 **Local Device Highlight**: Services advertised by this device stand out with `◉` marker and green highlighting
 - 🔗 **Smart URL Opening**: Open service URLs from TXT records or constructed hostname/IP URLs, with selection popup for multiple URLs
 - 🧾 **File Logging**: Diagnostics rotate to a platform log file (`--log-file`, `--log-level`), never printing into the TUI
 - 🌐 **Interface-Aware Addresses**: Show which network interface an address was seen on in the details pane (`via eth0`, `%eth0`)
+- ⚫ **Monochrome Mode (`NO_COLOR`)**: Disable colors entirely and rely on reverse video, strikethrough, and underline instead
+- 🧹 **List Cleanup**: Remove offline services (`d`) and clear stale service types (`D`) in long-running sessions
 
 ## Quick Start
 
