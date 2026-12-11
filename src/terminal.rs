@@ -743,6 +743,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn test_setup_propagates_writer_error() {
         assert!(setup(&mut FailingWriter).is_err());
     }
