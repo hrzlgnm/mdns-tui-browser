@@ -12,11 +12,12 @@
   Done, checked before the first edit: `git worktree list` shows the
   branch in that worktree and its `HEAD` equals current `origin/main`.
 - An open pull request's branch continues where `git worktree list` shows
-  it checked out; if nowhere, recreate it with
-  `git worktree add ../mdns-tui-browser-wt-<topic> <branch>`, rebase onto
-  fetched `origin/main`, and force-push with `--force-with-lease` after
-  editing. Done, checked before editing: `git merge-base HEAD
-  origin/main` equals `git rev-parse origin/main`.
+  it checked out (recreate it with
+  `git worktree add ../mdns-tui-browser-wt-<topic> <branch>` if nowhere);
+  either way, rebase onto fetched `origin/main` before editing and
+  force-push with `--force-with-lease` after. Done, checked before
+  editing: `git merge-base HEAD origin/main` equals
+  `git rev-parse origin/main`.
 - Land changes through a pull request; direct pushes to `main` are blocked.
 - Treat every task as authorizing commits and a pull request unless the user opts out. Commit each complete logical unit as soon as its applicable checks pass.
 - Do not consider work complete until Validation and the two-axis Code Review (see below) have both passed; pushing or opening a PR without the review is a violation. Once review is clean, push the branch and open the pull request without waiting to be asked; pull requests are squash-merged.
