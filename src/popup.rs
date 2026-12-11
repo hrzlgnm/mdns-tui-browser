@@ -1871,6 +1871,7 @@ mod tests {
         assert!(text.contains("http://host29.example/"), "buffer: {text}");
         assert!(!text.contains("http://host0.example/"), "buffer: {text}");
     }
+
     #[test]
     fn test_popup_state_render_shows_metrics_when_help_inactive() {
         let mut state = PopupState::new();

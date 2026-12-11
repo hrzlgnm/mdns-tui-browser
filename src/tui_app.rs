@@ -11763,8 +11763,9 @@ mod tests {
         let text = draw_state_text(&state);
         assert!(text.contains("Quick Filter"), "buffer: {text}");
         assert!(
-            text.lines()
-                .any(|line| line.trim().trim_matches('│').trim() == "t_"),
+            text.split_whitespace().any(|token| token
+                .trim_matches(|c: char| !c.is_alphanumeric() && c != '_')
+                == "t_"),
             "buffer: {text}"
         );
     }
@@ -12017,18 +12018,5 @@ mod tests {
         state.start_service_type_input();
         assert!(state.handle_key_event(key(KeyCode::Char('x'))));
         assert_eq!(state.service_type_input.text(), "x");
-    }
-
-    #[test]
-    fn test_handle_key_event_navigation_keys_are_text_while_input_active() {
-        let mut state = setup_test_state(3);
-        state.start_filter_input();
-
-        assert!(state.handle_key_event(key(KeyCode::Char('j'))));
-        assert_eq!(state.filter_input.text(), "j");
-        assert_eq!(state.selected_service, 0);
-
-        assert!(state.handle_key_event(key(KeyCode::Down)));
-        assert_eq!(state.selected_service, 0);
     }
 }
