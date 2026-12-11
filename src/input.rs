@@ -109,3 +109,129 @@ pub fn render_input(
 
     f.render_widget(input_widget, overlay_area);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn test_new_input_state_is_inactive_empty_and_titled() {
+        let state = InputState::new("Filter");
+
+        assert!(!state.is_active());
+        assert!(state.is_empty());
+        assert_eq!(state.text(), "");
+        assert_eq!(state.title(), "Filter");
+    }
+
+    #[test]
+    fn test_activate_and_deactivate_toggle_active_flag() {
+        let mut state = InputState::new("Filter");
+
+        state.activate();
+        assert!(state.is_active());
+
+        state.deactivate();
+        assert!(!state.is_active());
+    }
+
+    #[test]
+    fn test_add_and_remove_char_edit_text_in_order() {
+        let mut state = InputState::new("Filter");
+        state.activate();
+        state.add_char('a');
+        state.add_char('b');
+
+        assert_eq!(state.text(), "ab");
+        assert!(!state.is_empty());
+
+        state.remove_char();
+        assert_eq!(state.text(), "a");
+    }
+
+    #[test]
+    fn test_remove_char_from_empty_input_stays_empty() {
+        let mut state = InputState::new("Filter");
+
+        state.remove_char();
+
+        assert!(state.is_empty());
+        assert_eq!(state.text(), "");
+    }
+
+    #[test]
+    fn test_clear_empties_text_and_deactivates() {
+        let mut state = InputState::new("Filter");
+        state.activate();
+        state.set_text("ssh");
+
+        state.clear();
+
+        assert!(state.is_empty());
+        assert!(!state.is_active());
+    }
+
+    #[test]
+    fn test_set_text_replaces_previous_text() {
+        let mut state = InputState::new("Filter");
+        state.set_text("ssh");
+        state.set_text("http");
+
+        assert_eq!(state.text(), "http");
+    }
+
+    #[test]
+    fn test_cloned_input_state_edits_independently_of_original() {
+        let mut state = InputState::new("Filter");
+        state.set_text("ssh");
+        let mut clone = state.clone();
+
+        clone.add_char('2');
+
+        assert_eq!(state.text(), "ssh");
+        assert_eq!(clone.text(), "ssh2");
+    }
+
+    #[test]
+    fn test_input_area_takes_bottom_rows_of_area() {
+        let area = Rect::new(2, 3, 40, 10);
+
+        assert_eq!(input_area(area), Rect::new(2, 10, 40, 3));
+    }
+
+    #[test]
+    fn test_input_area_clamps_to_area_shorter_than_overlay() {
+        let area = Rect::new(0, 5, 20, 2);
+
+        assert_eq!(input_area(area), area);
+    }
+
+    #[test]
+    fn test_input_area_of_zero_height_area_is_empty_at_its_bottom() {
+        let area = Rect::new(1, 4, 20, 0);
+
+        assert_eq!(input_area(area), Rect::new(1, 4, 20, 0));
+    }
+
+    #[test]
+    fn test_render_input_draws_title_text_and_cursor_underscore() {
+        let mut state = InputState::new("Filter");
+        state.set_text("ab");
+        let area = Rect::new(0, 0, 20, 10);
+        let backend = TestBackend::new(20, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| {
+                render_input(f, &state, area, Style::default(), Color::White);
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let drawn: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
+        assert!(drawn.contains("Filter"), "title missing: {drawn:?}");
+        assert!(drawn.contains("ab_"), "text+cursor missing: {drawn:?}");
+        assert!(drawn.contains('┌'), "border missing: {drawn:?}");
+    }
+}
