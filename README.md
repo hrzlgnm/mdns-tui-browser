@@ -65,7 +65,7 @@ A terminal-based mDNS service browser built with Rust, using `ratatui` for the T
 ## Features
 
 - 🖥️ **Interactive TUI**: Full terminal UI with keyboard navigation
-- 🖱️ **Mouse Support**: Drag borders to resize, click to select, wheel-scroll panes and popups; Shift restores terminal text selection, supporting terminals show a resize pointer, and a drag ends on focus loss (where reported)
+- 🖱️ **Mouse Support**: Drag borders to resize, click to select, wheel-scroll panes and the help/metrics popups; Shift restores terminal text selection, supporting terminals show a resize pointer, and a drag ends on focus loss (where reported)
 - 📊 **Service Details**: Display IP address with interface info, port, and TXT records
 - 🔄 **Real-time Updates**: Async architecture for live service discovery
 - ✅ **On-demand Verification**: Reconfirm a selected service with the mDNS daemon's verify query (RFC 6762 §10.4)
