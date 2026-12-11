@@ -229,9 +229,16 @@ mod tests {
             .unwrap();
 
         let buffer = terminal.backend().buffer();
-        let drawn: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
-        assert!(drawn.contains("Filter"), "title missing: {drawn:?}");
-        assert!(drawn.contains("ab_"), "text+cursor missing: {drawn:?}");
-        assert!(drawn.contains('┌'), "border missing: {drawn:?}");
+        let row = |y: u16| -> String {
+            (0..area.width)
+                .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                .collect()
+        };
+        // The 3-row overlay sits on the bottom rows of the 10-row area:
+        // border+title on row 7, text+cursor on row 8, bottom border on 9.
+        assert!(row(7).contains("Filter"), "row 7: {:?}", row(7));
+        assert!(row(7).contains('┌'), "row 7: {:?}", row(7));
+        assert!(row(8).contains("ab_"), "row 8: {:?}", row(8));
+        assert!(!row(0).contains("Filter"), "row 0: {:?}", row(0));
     }
 }
