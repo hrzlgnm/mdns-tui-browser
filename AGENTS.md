@@ -3,18 +3,20 @@
 ## Workflow
 
 - Run every git command that talks to the remote (`fetch`, `pull`, `push`) after `export GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes"` in the same shell command: the SSH agent offers hardware security keys first, and those fail without a human at the device.
-- **Fresh worktree first, for every new task.** Fetch `origin/main`, cut a
-  new typed branch (`feat/...`, `fix/...`, `chore/...`, `refactor/...`,
-  `docs/...`, etc.) in a task-only worktree from that freshly fetched ref,
-  and make every edit there; the primary checkout stays untouched:
-  `git fetch origin` then
+- **Fresh worktree first, for every new task.** Fetch `origin/main`
+  (`git fetch origin`), then cut a typed branch (`feat/...`, `fix/...`,
+  `chore/...`, `refactor/...`, `docs/...`, etc.) in a task-only worktree
+  from that ref and make every edit there; the primary checkout stays
+  untouched:
   `git worktree add --no-track -b <branch> ../mdns-tui-browser-wt-<topic> origin/main`.
-  Done criterion, checked before the first edit: `git worktree list` shows
-  the task branch in its new worktree and that worktree's `HEAD` equals
-  current `origin/main`. For an open pull request's branch, continue it
-  where `git worktree list` shows it checked out; if nowhere, recreate it
-  with `git worktree add ../mdns-tui-browser-wt-<topic> <branch>` and rebase
-  onto freshly fetched `origin/main` before editing.
+  Done, checked before the first edit: `git worktree list` shows the
+  branch in that worktree and its `HEAD` equals current `origin/main`.
+- An open pull request's branch continues where `git worktree list` shows
+  it checked out; if nowhere, recreate it with
+  `git worktree add ../mdns-tui-browser-wt-<topic> <branch>`, rebase onto
+  fetched `origin/main`, and force-push with `--force-with-lease` after
+  editing. Done, checked before editing: `git merge-base HEAD
+  origin/main` equals `git rev-parse origin/main`.
 - Land changes through a pull request; direct pushes to `main` are blocked.
 - Treat every task as authorizing commits and a pull request unless the user opts out. Commit each complete logical unit as soon as its applicable checks pass.
 - Do not consider work complete until Validation and the two-axis Code Review (see below) have both passed; pushing or opening a PR without the review is a violation. Once review is clean, push the branch and open the pull request without waiting to be asked; pull requests are squash-merged.
