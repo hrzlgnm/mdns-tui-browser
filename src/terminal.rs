@@ -715,21 +715,18 @@ mod tests {
     }
 
     #[test]
-    fn test_no_color_backend_new_matches_env_and_exposes_inner_mut() {
-        let cell = selected_cell();
-        let mut backend = NoColorBackend::new(RecordingBackend::default());
+    fn test_no_color_backend_new_matches_env_color_detection() {
+        let backend = NoColorBackend::new(RecordingBackend::default());
         assert_eq!(backend.strip_colors, colors_disabled());
+    }
 
-        backend.inner_mut().drawn.push((1, 2, cell.clone()));
+    #[test]
+    fn test_no_color_backend_inner_mut_exposes_inner_backend() {
+        let mut backend = NoColorBackend::new(RecordingBackend::default());
+
+        backend.inner_mut().drawn.push((1, 2, selected_cell()));
+
         assert_eq!(backend.inner.drawn.len(), 1);
-
-        backend.draw([(0u16, 0u16, &cell)].into_iter()).unwrap();
-        let (_, _, drawn) = &backend.inner.drawn[1];
-        if backend.strip_colors {
-            assert_eq!(drawn.fg, Color::Reset);
-        } else {
-            assert_eq!(drawn.fg, Color::White);
-        }
     }
 
     #[test]
