@@ -565,6 +565,8 @@ mod tests {
     #[derive(Debug, Default)]
     struct RecordingBackend {
         drawn: Vec<(u16, u16, Cell)>,
+        cursor_positions: Vec<Position>,
+        cleared_regions: Vec<ClearType>,
     }
 
     impl Backend for RecordingBackend {
@@ -593,8 +595,9 @@ mod tests {
 
         fn set_cursor_position<P: Into<Position>>(
             &mut self,
-            _position: P,
+            position: P,
         ) -> Result<(), Self::Error> {
+            self.cursor_positions.push(position.into());
             Ok(())
         }
 
@@ -602,7 +605,8 @@ mod tests {
             Ok(())
         }
 
-        fn clear_region(&mut self, _clear_type: ClearType) -> Result<(), Self::Error> {
+        fn clear_region(&mut self, clear_type: ClearType) -> Result<(), Self::Error> {
+            self.cleared_regions.push(clear_type);
             Ok(())
         }
 
@@ -697,6 +701,51 @@ mod tests {
         assert!(backend.flush().is_ok());
         assert_eq!(backend.size().unwrap(), Size::new(80, 24));
         assert_eq!(backend.get_cursor_position().unwrap(), Position::new(0, 0));
+        backend.set_cursor_position(Position::new(5, 6)).unwrap();
+        assert_eq!(backend.inner.cursor_positions, [Position::new(5, 6)]);
+        backend.clear_region(ClearType::All).unwrap();
+        assert_eq!(backend.inner.cleared_regions, [ClearType::All]);
+        assert_eq!(
+            backend.window_size().unwrap(),
+            WindowSize {
+                columns_rows: Size::new(80, 24),
+                pixels: Size::new(0, 0),
+            }
+        );
+    }
+
+    #[test]
+    fn test_no_color_backend_new_matches_env_color_detection() {
+        let backend = NoColorBackend::new(RecordingBackend::default());
+        assert_eq!(backend.strip_colors, colors_disabled());
+    }
+
+    #[test]
+    fn test_no_color_backend_inner_mut_exposes_inner_backend() {
+        let mut backend = NoColorBackend::new(RecordingBackend::default());
+
+        backend.inner_mut().drawn.push((1, 2, selected_cell()));
+
+        assert_eq!(backend.inner.drawn.len(), 1);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn test_setup_writes_alternate_screen_mouse_and_focus_sequences() {
+        let mut out = Vec::new();
+
+        setup(&mut out).unwrap();
+
+        let written = String::from_utf8(out).unwrap();
+        assert!(written.contains("\x1b[?1049h"), "{written:?}");
+        assert!(written.contains("\x1b[?1006h"), "{written:?}");
+        assert!(written.contains("\x1b[?1004h"), "{written:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn test_setup_propagates_writer_error() {
+        assert!(setup(&mut FailingWriter).is_err());
     }
 
     /// End-to-end through the real [`CrosstermBackend`]: under `NO_COLOR`,
