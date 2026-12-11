@@ -730,6 +730,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn test_setup_writes_alternate_screen_mouse_and_focus_sequences() {
         let mut out = Vec::new();
 
