@@ -118,6 +118,8 @@ jobs:
               - '.github/workflows/test-reusable.yml'
               - '.config/nextest.toml'
               - 'tests/**'
+              - '.github/workflows/ci.yml'
+              - 'codecov.yml'
             winget:
               - '.github/workflows/winget-reusable.yml'
               - '.github/actions/latest-release-info/action.yml'
