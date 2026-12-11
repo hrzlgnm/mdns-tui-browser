@@ -65,6 +65,7 @@ A terminal-based mDNS service browser built with Rust, using `ratatui` for the T
 ## Features
 
 - 🖥️ **Interactive TUI**: Full terminal UI with keyboard navigation
+- 🖱️ **Mouse Support**: Drag borders to resize, click to select, wheel-scroll panes and the help/metrics popups; Shift restores terminal text selection, supporting terminals show a resize pointer, and a drag ends on focus loss (where reported)
 - 📊 **Service Details**: Display IP address with interface info, port, and TXT records
 - 🔄 **Real-time Updates**: Async architecture for live service discovery
 - ✅ **On-demand Verification**: Reconfirm a selected service with the mDNS daemon's verify query (RFC 6762 §10.4)
@@ -72,12 +73,14 @@ A terminal-based mDNS service browser built with Rust, using `ratatui` for the T
 - 🎛️ **Service Type Filtering**: Browse different service types separately
 - 🔍 **Quick Filter**: Typo-tolerant fuzzy search across all service fields, plus status keywords
 - 📋 **Advanced Sorting**: Sort by Host, Type, Name, Port, Address, or Time in both directions
-- ⚙️ **Custom Service Discovery**: Specify service types via CLI for hard-to-discover services
-- 💾 **JSON State Dump**: Export complete application state to JSON with Ctrl+J
+- ⚙️ **Custom Service Discovery**: Specify service types via CLI or add one at runtime (`a`) for hard-to-discover services
+- 💾 **JSON State Dump**: Export application state with Ctrl+J as a heuristically redacted JSON dump (review before sharing) and reopen dumps view-only with `--load-state`
 - 📍 **Local Device Highlight**: Services advertised by this device stand out with `◉` marker and green highlighting
 - 🔗 **Smart URL Opening**: Open service URLs from TXT records or constructed hostname/IP URLs, with selection popup for multiple URLs
 - 🧾 **File Logging**: Diagnostics rotate to a platform log file (`--log-file`, `--log-level`), never printing into the TUI
 - 🌐 **Interface-Aware Addresses**: Show which network interface an address was seen on in the details pane (`via eth0`, `%eth0`)
+- ⚫ **Monochrome Mode**: Set `NO_COLOR` to any non-empty value to disable colors; selection, offline, and flapping states stay readable via reverse video, strikethrough, and underline
+- 🧹 **List Cleanup**: Remove offline services (`d`) and clear stale service types (`D`, empty ones that aren't configured)
 
 ## Quick Start
 
