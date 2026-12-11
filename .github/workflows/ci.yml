@@ -173,7 +173,7 @@ jobs:
     needs:
       - changes
       - actionlint
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.tests == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read # Needed to checkout code
