@@ -169,14 +169,14 @@ jobs:
   # without sccache, so instrumented objects stay out of the build caches.
   coverage:
     name: "📊 Coverage"
-    permissions:
-      contents: read # Needed to checkout code
-      id-token: write # Needed for tokenless Codecov upload via GitHub OIDC
     needs:
       - changes
       - actionlint
     if: needs.changes.outputs.code == 'true' || needs.changes.outputs.tests == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # Needed to checkout code
+      id-token: write # Needed for tokenless Codecov upload via GitHub OIDC
     env:
       # The binary entry point (`src/main.rs`) is wiring that the unit
       # tests never run, so its uncovered lines are excluded. Tests are
