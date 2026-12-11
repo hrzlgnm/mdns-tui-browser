@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.50.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.50.0...v1.50.1) (2026-12-11)
+
+
+### Dependencies
+
+* lock file maintenance ([#894](https://github.com/hrzlgnm/mdns-tui-browser/issues/894)) ([c4bc5be](https://github.com/hrzlgnm/mdns-tui-browser/commit/c4bc5be1e88aaeac0d477fa9fcbfb78ffcb28336))
+* lock file maintenance ([#903](https://github.com/hrzlgnm/mdns-tui-browser/issues/903)) ([701e18f](https://github.com/hrzlgnm/mdns-tui-browser/commit/701e18f76651b0f94e683c34152d98c9fb4f8fde))
+* update dtolnay/rust-toolchain digest to e3de266 ([#889](https://github.com/hrzlgnm/mdns-tui-browser/issues/889)) ([217d79c](https://github.com/hrzlgnm/mdns-tui-browser/commit/217d79cbcd28af765f4fe4ab5941c1eca3b90267))
+* update googleapis/release-please-action digest to 668c1de ([#890](https://github.com/hrzlgnm/mdns-tui-browser/issues/890)) ([c26c3ed](https://github.com/hrzlgnm/mdns-tui-browser/commit/c26c3ed3c103210aa6ea5ed4d4d36d5a0a611c02))
+
+
+### Documentation
+
+* bring README feature list up to date with shipped features ([#899](https://github.com/hrzlgnm/mdns-tui-browser/issues/899)) ([0907503](https://github.com/hrzlgnm/mdns-tui-browser/commit/0907503e815ba119b50fcf03c6dc7a9a579ab6bf))
+* require a fresh worktree from fetched origin/main per task ([#898](https://github.com/hrzlgnm/mdns-tui-browser/issues/898)) ([48bd1d9](https://github.com/hrzlgnm/mdns-tui-browser/commit/48bd1d9b3dbb22c848de4896abfd339769b78b3f))
+
+
+### Tests
+
+* cover input module and terminal setup/backend seams ([#896](https://github.com/hrzlgnm/mdns-tui-browser/issues/896)) ([cd065fd](https://github.com/hrzlgnm/mdns-tui-browser/commit/cd065fd4f70c44856e339253d14fbce90e87f7f3))
+* cover render tree, popup renderer, and pure-helper edges ([#904](https://github.com/hrzlgnm/mdns-tui-browser/issues/904)) ([243d761](https://github.com/hrzlgnm/mdns-tui-browser/commit/243d761349fc466cd2f20ffe529b5b4510d4a96a))
+* pin daemon_status branches and status conversion ([#901](https://github.com/hrzlgnm/mdns-tui-browser/issues/901)) ([d5659da](https://github.com/hrzlgnm/mdns-tui-browser/commit/d5659da90446fdf54299150a6028d4b9bfec633f))
+
+
+### Continuous Integration
+
+* add informational coverage job with Codecov upload ([#892](https://github.com/hrzlgnm/mdns-tui-browser/issues/892)) ([9eaa36b](https://github.com/hrzlgnm/mdns-tui-browser/commit/9eaa36b3bcdff50f2886199ee7903a952bcf1e21))
+* exercise coverage job on workflow and codecov config changes ([#893](https://github.com/hrzlgnm/mdns-tui-browser/issues/893)) ([c1a6233](https://github.com/hrzlgnm/mdns-tui-browser/commit/c1a6233ce3b2c754cbf9af7dcadce4b3dd514f18))
+
 ## [1.50.0](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.49.1...v1.50.0) (2026-12-09)
 
 
