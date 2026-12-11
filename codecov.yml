@@ -1,0 +1,14 @@
+# Copyright 2026 hrzlgnm
+# SPDX-License-Identifier: MIT
+
+# Codecov reports coverage but never gates a merge: both status checks are
+# informational, so a partially covered patch cannot fail a PR or block a
+# merge. The CI coverage job is informational too (not part of CI Status).
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true

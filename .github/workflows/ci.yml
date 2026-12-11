@@ -117,6 +117,7 @@ jobs:
             tests:
               - '.github/workflows/test-reusable.yml'
               - '.config/nextest.toml'
+              - 'tests/**'
             winget:
               - '.github/workflows/winget-reusable.yml'
               - '.github/actions/latest-release-info/action.yml'
@@ -163,6 +164,89 @@ jobs:
       - actionlint
     if: needs.changes.outputs.code == 'true' || needs.changes.outputs.tests == 'true'
     uses: ./.github/workflows/test-reusable.yml
+
+  # Informational only: not part of CI Status and no threshold, so the
+  # coverage tooling never blocks a merge. Kept apart from `tests` and
+  # without sccache, so instrumented objects stay out of the build caches.
+  coverage:
+    name: "📊 Coverage"
+    needs:
+      - changes
+      - actionlint
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.tests == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Needed to checkout code
+      id-token: write # Needed for tokenless Codecov upload via GitHub OIDC
+    env:
+      # The binary entry point (`src/main.rs`) is wiring that the unit
+      # tests never run, so its uncovered lines are excluded. Tests are
+      # inline `#[cfg(test)]` modules, so there is no test-file exclusion.
+      # Every report format below applies this same pattern.
+      COVERAGE_IGNORE_REGEX: "(^|/)src/main\\.rs$"
+    steps:
+      - name: 🔄 Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: 🦀🚀
+        uses: ./.github/actions/setup-rust-cache
+        with:
+          components: llvm-tools-preview
+
+      - name: 🛠️ nextest
+        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3
+        with:
+          crate: cargo-nextest
+          version: 0.9.152
+          locked: true
+          cache-key: ${{ github.job }}-nextest
+
+      - name: 🛠️ cargo-llvm-cov
+        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3
+        with:
+          crate: cargo-llvm-cov
+          version: 0.9.4
+          locked: true
+          cache-key: ${{ github.job }}-llvm-cov
+
+      - name: 🧪 Run tests with coverage
+        shell: bash
+        run: cargo llvm-cov --locked --no-report nextest --profile ci
+
+      - name: 📊 Render coverage reports
+        shell: bash
+        run: |
+          report() { cargo llvm-cov report --ignore-filename-regex "$COVERAGE_IGNORE_REGEX" "$@"; }
+          mkdir -p coverage
+          {
+            echo '## 📊 Coverage'
+            echo
+            echo '```text'
+            report --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          report --lcov --output-path coverage/lcov.info
+          report --html --output-dir coverage
+
+      - name: 📤 Upload coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+
+      # Best-effort: coverage stays informational and never gates CI. The
+      # action skips OIDC on fork PRs, where the badge still reflects main.
+      - name: 📊 Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        continue-on-error: true # Also covers failures before the upload step (e.g. OIDC token retrieval)
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
 
   build:
     name: "build"

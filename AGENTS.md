@@ -32,6 +32,16 @@ Before each commit, compare its complete diff with the filters in `.github/workf
 - Manually exercise behavior changes with `cargo run`; use `cargo run -- --service-types "_http._tcp.local.,_ssh._tcp.local."` when custom discovery types matter.
 - Every commit must compile, pass its tests, and be format- and lint-clean. Do not create WIP commits that depend on a later commit to become green.
 
+Test coverage (CI's informational `📊 Coverage` job does the same and
+attaches `lcov.info` plus an HTML report to the run):
+
+```sh
+rustup component add llvm-tools-preview                  # once
+cargo install --locked cargo-llvm-cov --version 0.9.4    # once, as CI
+cargo llvm-cov --locked --ignore-filename-regex '(^|/)src/main\.rs$' --summary-only nextest --profile ci
+cargo llvm-cov --locked --ignore-filename-regex '(^|/)src/main\.rs$' --open nextest --profile ci
+```
+
 ## GitHub Actions
 
 - Set `persist-credentials: false` on `actions/checkout` unless the job pushes to the repository.
