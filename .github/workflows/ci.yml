@@ -117,6 +117,7 @@ jobs:
             tests:
               - '.github/workflows/test-reusable.yml'
               - '.config/nextest.toml'
+              - 'tests/**'
             winget:
               - '.github/workflows/winget-reusable.yml'
               - '.github/actions/latest-release-info/action.yml'
