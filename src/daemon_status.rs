@@ -240,6 +240,10 @@ pub fn problems_transition_message(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use mdns_sd::ServiceDaemon;
+
     use super::*;
 
     fn membership(addr: &str, join_error: Option<&str>) -> Option<MembershipSnapshot> {
@@ -249,16 +253,35 @@ mod tests {
         })
     }
 
+    fn running_snapshot(
+        ipv4_bind_error: Option<&str>,
+        ipv6_bind_error: Option<&str>,
+        interfaces: Vec<InterfaceSnapshot>,
+    ) -> RunningSnapshot {
+        RunningSnapshot {
+            ipv4_bind_error: ipv4_bind_error.map(str::to_string),
+            ipv6_bind_error: ipv6_bind_error.map(str::to_string),
+            interfaces,
+        }
+    }
+
     fn running(
         ipv4_bind_error: Option<&str>,
         ipv6_bind_error: Option<&str>,
         interfaces: Vec<InterfaceSnapshot>,
     ) -> DaemonSnapshot {
-        DaemonSnapshot::Running(RunningSnapshot {
-            ipv4_bind_error: ipv4_bind_error.map(str::to_string),
-            ipv6_bind_error: ipv6_bind_error.map(str::to_string),
+        DaemonSnapshot::Running(running_snapshot(
+            ipv4_bind_error,
+            ipv6_bind_error,
             interfaces,
-        })
+        ))
+    }
+
+    fn details_message(text: &str) -> StatusMessage {
+        StatusMessage {
+            text: text.to_string(),
+            offers_details: true,
+        }
     }
 
     fn join_failed(version: IpVersion, interface: &str) -> Problem {
@@ -506,14 +529,14 @@ mod tests {
     }
 
     #[test]
-    fn test_ip_version_label_and_all_order() {
+    fn test_ip_version_labels_and_all_in_display_order() {
         assert_eq!(IpVersion::ALL, [IpVersion::V4, IpVersion::V6]);
         assert_eq!(IpVersion::V4.label(), "IPv4");
         assert_eq!(IpVersion::V6.label(), "IPv6");
     }
 
     #[test]
-    fn test_interface_membership_lookup_by_version() {
+    fn test_interface_membership_returns_version_membership_or_none() {
         let ipv4_only = interface("eth0", 2, membership("192.168.1.5", None), None);
         assert_eq!(ipv4_only.membership(IpVersion::V4), ipv4_only.ipv4.as_ref());
         assert_eq!(ipv4_only.membership(IpVersion::V6), None);
@@ -524,23 +547,15 @@ mod tests {
     }
 
     #[test]
-    fn test_running_bind_error_lookup_by_version() {
-        let ipv4_failed = RunningSnapshot {
-            ipv4_bind_error: Some("v4 bind failed".to_string()),
-            ipv6_bind_error: None,
-            interfaces: vec![],
-        };
+    fn test_running_bind_error_returns_version_error_or_none() {
+        let ipv4_failed = running_snapshot(Some("v4 bind failed"), None, vec![]);
         assert_eq!(
             ipv4_failed.bind_error(IpVersion::V4),
             Some("v4 bind failed")
         );
         assert_eq!(ipv4_failed.bind_error(IpVersion::V6), None);
 
-        let ipv6_failed = RunningSnapshot {
-            ipv4_bind_error: None,
-            ipv6_bind_error: Some("v6 bind failed".to_string()),
-            interfaces: vec![],
-        };
+        let ipv6_failed = running_snapshot(None, Some("v6 bind failed"), vec![]);
         assert_eq!(ipv6_failed.bind_error(IpVersion::V4), None);
         assert_eq!(
             ipv6_failed.bind_error(IpVersion::V6),
@@ -568,12 +583,10 @@ mod tests {
         ];
         assert_eq!(
             problems_transition_message(&[], &current),
-            Some(StatusMessage {
-                text: "mDNS: IPv4 multicast join failed on eth0 (+1 more); \
-                       press m for details"
-                    .to_string(),
-                offers_details: true,
-            })
+            Some(details_message(
+                "mDNS: IPv4 multicast join failed on eth0 (+1 more); \
+                 press m for details"
+            ))
         );
     }
 
@@ -583,10 +596,9 @@ mod tests {
         let current = vec![Problem::BindFailed(IpVersion::V4)];
         assert_eq!(
             problems_transition_message(&previous, &current),
-            Some(StatusMessage {
-                text: "mDNS: IPv4 socket failed to bind; press m for details".to_string(),
-                offers_details: true,
-            })
+            Some(details_message(
+                "mDNS: IPv4 socket failed to bind; press m for details"
+            ))
         );
     }
 
@@ -622,10 +634,9 @@ mod tests {
     fn test_transition_message_shutdown_announced_as_new_problem() {
         assert_eq!(
             problems_transition_message(&[], &[Problem::Shutdown]),
-            Some(StatusMessage {
-                text: "mDNS: mDNS daemon has shut down; press m for details".to_string(),
-                offers_details: true,
-            })
+            Some(details_message(
+                "mDNS: mDNS daemon has shut down; press m for details"
+            ))
         );
     }
 
@@ -637,12 +648,10 @@ mod tests {
         ];
         assert_eq!(
             problems_transition_message(&[], &current),
-            Some(StatusMessage {
-                text: "mDNS: IPv4 multicast join failed on eth0 (+1 more); \
-                       press m for details"
-                    .to_string(),
-                offers_details: true,
-            })
+            Some(details_message(
+                "mDNS: IPv4 multicast join failed on eth0 (+1 more); \
+                 press m for details"
+            ))
         );
     }
 
@@ -660,10 +669,6 @@ mod tests {
 
     #[test]
     fn test_from_status_live_daemon_running_maps_structurally() {
-        use std::time::Duration;
-
-        use mdns_sd::ServiceDaemon;
-
         // RunningState cannot be constructed in this crate, so the only
         // source of a running status is a real local daemon. Assert the
         // mapping against that status, never host-specific values.
