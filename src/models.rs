@@ -847,15 +847,15 @@ pub mod tests {
             scoped_v6("fe80::1", "eth0", 2),
             scoped_v6("fe80::1", "wlan0", 3),
         ];
-        assert_eq!(
-            format_scoped_ip_with_context(&addrs[0], &addrs),
-            "fe80::1%eth0"
-        );
+        // Link-local scope display: interface name, or index on Windows
+        // (mirrors the cfg split in format_scoped_ip_with_context).
+        #[cfg(windows)]
+        let (eth0, wlan0) = ("fe80::1%2", "fe80::1%3");
+        #[cfg(not(windows))]
+        let (eth0, wlan0) = ("fe80::1%eth0", "fe80::1%wlan0");
+        assert_eq!(format_scoped_ip_with_context(&addrs[0], &addrs), eth0);
         assert_eq!(format_scoped_ip_with_context(&addrs[1], &addrs), "");
-        assert_eq!(
-            format_scoped_ip_with_context(&addrs[2], &addrs),
-            "fe80::1%wlan0"
-        );
+        assert_eq!(format_scoped_ip_with_context(&addrs[2], &addrs), wlan0);
         assert_eq!(format_ip_for_display(&addrs[0]), "fe80::1");
     }
 
