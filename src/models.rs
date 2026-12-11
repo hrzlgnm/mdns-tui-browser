@@ -747,7 +747,7 @@ pub mod tests {
 
     use super::*;
 
-    use mdns_sd::{InterfaceId, ScopedIpV4};
+    use mdns_sd::{InterfaceId, ScopedIpV4, ServiceInfo, TxtProperty};
 
     pub fn scoped_ip(s: &str) -> ScopedIp {
         ScopedIp::from(s.parse::<IpAddr>().unwrap())
@@ -798,6 +798,114 @@ pub mod tests {
         service.last_online_micros = last_online_micros;
         service.last_offline_micros = last_offline_micros;
         service
+    }
+
+    #[test]
+    fn test_format_scoped_ip_with_context_ipv4_shows_single_interface() {
+        let ip = scoped_v4("192.168.1.1", "eth0", 2);
+        assert_eq!(
+            format_scoped_ip_with_context(&ip, std::slice::from_ref(&ip)),
+            "192.168.1.1 via eth0"
+        );
+    }
+
+    #[test]
+    fn test_format_scoped_ip_with_context_ipv4_without_interface_is_bare() {
+        let ip = ScopedIp::from("192.168.1.1".parse::<IpAddr>().unwrap());
+        assert_eq!(format_ip_for_display(&ip), "192.168.1.1");
+        assert_eq!(
+            format_scoped_ip_with_context(&ip, std::slice::from_ref(&ip)),
+            "192.168.1.1"
+        );
+    }
+
+    #[test]
+    fn test_format_scoped_ip_with_context_ipv6_dedups_across_interfaces() {
+        let addrs = vec![
+            scoped_v6("2001:db8::1", "eth0", 2),
+            scoped_v6("2001:db8::1", "wlan0", 3),
+        ];
+        assert_eq!(
+            format_scoped_ip_with_context(&addrs[0], &addrs),
+            "2001:db8::1 via eth0, wlan0"
+        );
+        assert_eq!(format_scoped_ip_with_context(&addrs[1], &addrs), "");
+        let formatted: Vec<String> = formatted_service_addrs(&addrs).collect();
+        assert_eq!(formatted, vec!["2001:db8::1 via eth0, wlan0".to_string()]);
+    }
+
+    #[test]
+    fn test_format_scoped_ip_with_context_ipv6_absent_from_slice_is_bare() {
+        let ip = scoped_v6("2001:db8::1", "eth0", 2);
+        assert_eq!(format_scoped_ip_with_context(&ip, &[]), "2001:db8::1");
+    }
+
+    #[test]
+    fn test_format_scoped_ip_with_context_link_local_dedups_same_interface_only() {
+        let addrs = vec![
+            scoped_v6("fe80::1", "eth0", 2),
+            scoped_v6("fe80::1", "eth0", 2),
+            scoped_v6("fe80::1", "wlan0", 3),
+        ];
+        // Link-local scope display: interface name, or index on Windows
+        // (mirrors the cfg split in format_scoped_ip_with_context).
+        #[cfg(windows)]
+        let (eth0, wlan0) = ("fe80::1%2", "fe80::1%3");
+        #[cfg(not(windows))]
+        let (eth0, wlan0) = ("fe80::1%eth0", "fe80::1%wlan0");
+        assert_eq!(format_scoped_ip_with_context(&addrs[0], &addrs), eth0);
+        assert_eq!(format_scoped_ip_with_context(&addrs[1], &addrs), "");
+        assert_eq!(format_scoped_ip_with_context(&addrs[2], &addrs), wlan0);
+        assert_eq!(format_ip_for_display(&addrs[0]), "fe80::1");
+    }
+
+    #[test]
+    fn test_service_entry_from_resolved_service_sorts_addresses_and_properties() {
+        let properties = vec![
+            TxtProperty::from(("b", "2")),
+            TxtProperty::from("a"),
+            TxtProperty::from(("c", "1")),
+        ];
+        let addresses: Vec<IpAddr> = vec![
+            "2001:db8::1".parse().unwrap(),
+            "192.168.1.1".parse().unwrap(),
+            "10.0.0.1".parse().unwrap(),
+        ];
+        let resolved = ServiceInfo::new(
+            "_http._tcp.local.",
+            "svc",
+            "myhost.local.",
+            addresses.as_slice(),
+            8080,
+            properties,
+        )
+        .unwrap()
+        .as_resolved_service();
+
+        let entry = ServiceEntry::from(resolved);
+
+        assert_eq!(entry.host, "myhost.local.");
+        assert_eq!(entry.port, 8080);
+        let rendered: Vec<String> = entry
+            .addrs
+            .iter()
+            .map(|a| a.to_ip_addr().to_string())
+            .collect();
+        assert_eq!(rendered, vec!["10.0.0.1", "192.168.1.1", "2001:db8::1"]);
+        assert_eq!(entry.txt, vec!["a", "b=2", "c=1"]);
+    }
+
+    #[test]
+    fn test_service_entry_go_offline_without_session_history_creates_session() {
+        let mut service = create_test_service("test", "_http._tcp.local.", 8080);
+        service.last_online_micros = Some(1000);
+        service.session_history.clear();
+
+        service.go_offline_at(2000);
+
+        assert_eq!(service.session_history.len(), 1);
+        assert_eq!(service.session_history[0].start_time, 1000);
+        assert_eq!(service.session_history[0].end_time, Some(2000));
     }
 
     #[test]

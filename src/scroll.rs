@@ -64,6 +64,22 @@ mod tests {
     }
 
     #[test]
+    fn test_scroll_state_default_matches_new() {
+        let default = ScrollState::default();
+        let new = ScrollState::new();
+        assert_eq!(default.offset, new.offset);
+        assert_eq!(default.visible_items, new.visible_items);
+    }
+
+    #[test]
+    fn test_scroll_state_update_offset_clamps_offset_to_last_item() {
+        let mut scroll = ScrollState::new();
+        scroll.offset = 5;
+        scroll.update_offset(5, 3);
+        assert_eq!(scroll.offset, 2);
+    }
+
+    #[test]
     fn test_scroll_state_update_offset() {
         let mut scroll = ScrollState::new();
         scroll.visible_items = 5;

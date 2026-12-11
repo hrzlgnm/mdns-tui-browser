@@ -4092,6 +4092,7 @@ pub async fn run_tui(
 mod tests {
     use super::*;
 
+    use std::cmp::Ordering;
     use std::net::IpAddr;
 
     use crate::daemon_status::RunningSnapshot;
@@ -11682,5 +11683,340 @@ mod tests {
             panes.details.y + 2,
         ));
         assert_eq!(state.details_scroll.offset, at_bottom);
+    }
+    fn draw_state_buffer(state: &AppState) -> ratatui::buffer::Buffer {
+        let mut prepared = state.clone();
+        prepared.prepare_for_rendering(ratatui::layout::Rect::new(0, 0, 120, 40));
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|f| ui(f, &prepared)).unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn draw_state_text(state: &AppState) -> String {
+        let buffer = draw_state_buffer(state);
+        let area = buffer.area();
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(area.x + x, area.y + y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn lines_to_text(lines: &[ratatui::text::Line<'_>]) -> String {
+        lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn test_ui_render_populated_state_shows_panes_and_selected_service() {
+        let state = setup_test_state(3);
+        let text = draw_state_text(&state);
+        assert!(text.contains("All Types"), "buffer: {text}");
+        assert!(text.contains("test0"), "buffer: {text}");
+        assert!(text.contains("Service Details"), "buffer: {text}");
+        assert!(text.contains("Online"), "buffer: {text}");
+    }
+
+    #[test]
+    fn test_ui_render_empty_state_shows_no_service_selected() {
+        let state = setup_test_state(0);
+        let text = draw_state_text(&state);
+        assert!(text.contains("No service selected"), "buffer: {text}");
+    }
+
+    #[test]
+    fn test_ui_render_applied_filter_shows_active_filter_bar() {
+        let mut state = setup_test_state(2);
+        state.filter_input.set_text("test1");
+        let text = draw_state_text(&state);
+        assert!(text.contains("Active Filter"), "buffer: {text}");
+        assert!(text.contains("Filter: 'test1'"), "buffer: {text}");
+    }
+
+    #[test]
+    fn test_ui_render_loaded_from_file_state_uses_view_only_border_style() {
+        let mut state = setup_test_state(1);
+        let live = draw_state_buffer(&state);
+        state.loaded_from_file = true;
+        let loaded = draw_state_buffer(&state);
+
+        assert_ne!(live[(0, 0)].fg, loaded[(0, 0)].fg);
+    }
+
+    #[test]
+    fn test_ui_render_active_filter_input_shows_input_overlay() {
+        let mut state = setup_test_state(1);
+        state.start_filter_input();
+        state.filter_input.add_char('t');
+        let text = draw_state_text(&state);
+        assert!(text.contains("Quick Filter"), "buffer: {text}");
+        assert!(
+            text.split_whitespace().any(|token| token
+                .trim_matches(|c: char| !c.is_alphanumeric() && c != '_')
+                == "t_"),
+            "buffer: {text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_ui_render_status_message_is_shown() {
+        let state = setup_test_state(1);
+        *state.status_message.lock().await = Some("something happened".to_string().into());
+        let text = draw_state_text(&state);
+        assert!(text.contains("something happened"), "buffer: {text}");
+    }
+
+    #[test]
+    fn test_create_service_details_text_verified_and_in_flight_states() {
+        let service = create_test_service("test0", "_http._tcp.local.", 8080);
+        let verified = ServiceVerification {
+            deadline: std::time::Instant::now(),
+            verified_at_micros: Some(1_700_000_000_000_000),
+        };
+        let joined = lines_to_text(&create_service_details_text(
+            &service,
+            true,
+            Some(&verified),
+        ));
+        assert!(joined.contains("Advertised by this device"), "{joined}");
+        assert!(joined.contains("Verified:"), "{joined}");
+
+        let in_flight = ServiceVerification {
+            deadline: std::time::Instant::now(),
+            verified_at_micros: None,
+        };
+        let joined = lines_to_text(&create_service_details_text(
+            &service,
+            false,
+            Some(&in_flight),
+        ));
+        assert!(joined.contains("in progress"), "{joined}");
+    }
+
+    #[test]
+    fn test_create_service_details_text_offline_service_shows_offline() {
+        let mut service = create_test_service("test0", "_http._tcp.local.", 8080);
+        service.online = false;
+        let joined = lines_to_text(&create_service_details_text(&service, false, None));
+        assert!(joined.contains("Offline"), "{joined}");
+    }
+
+    #[test]
+    fn test_normalize_service_type_edge_shapes() {
+        let cases: &[(&str, &str)] = &[
+            ("_http.tcp", "_http._tcp.local."),
+            ("http.xyz", "_http._tcp.local."),
+            ("a..b", ""),
+            ("a.b.c", "a.b.c.local."),
+            ("a.b.c.d", "a.b.c.d.local."),
+            ("a.b.c.d.e", "a.b.c.d.e.local."),
+            ("printer.sub.http.xyz", "printer._sub._http._tcp.local."),
+            ("_printer._sub._http.tcp", "printer._sub._http._tcp.local."),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(&normalize_service_type(input), expected, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn test_compare_services_by_field_address_missing_addresses_sort() {
+        let mut with_addr = create_test_service("a", "_http._tcp.local.", 1);
+        with_addr.addrs = vec![scoped_ip("192.168.1.1")];
+        let mut also_with_addr = create_test_service("b", "_http._tcp.local.", 2);
+        also_with_addr.addrs = vec![scoped_ip("192.168.1.1")];
+        let mut without_addr = create_test_service("c", "_http._tcp.local.", 3);
+        without_addr.addrs.clear();
+        let mut also_without = create_test_service("d", "_http._tcp.local.", 4);
+        also_without.addrs.clear();
+
+        assert_eq!(
+            compare_services_by_field(&with_addr, &without_addr, SortField::Address),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_services_by_field(&without_addr, &with_addr, SortField::Address),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_services_by_field(&without_addr, &also_without, SortField::Address),
+            Ordering::Equal
+        );
+        assert_eq!(
+            compare_services_by_field(&with_addr, &also_with_addr, SortField::Address),
+            Ordering::Equal
+        );
+    }
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn test_handle_key_event_page_and_first_last_navigation_moves_selection() {
+        let mut state = setup_test_state(10);
+        state.details_scroll.visible_items = 5;
+        state.services_scroll.visible_items = 5;
+
+        assert!(state.handle_key_event(key(KeyCode::PageDown)));
+        assert_eq!(state.selected_service, 4);
+
+        assert!(state.handle_key_event(key(KeyCode::End)));
+        assert_eq!(state.selected_service, 9);
+
+        assert!(state.handle_key_event(key(KeyCode::Home)));
+        assert_eq!(state.selected_service, 0);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('f'))));
+        assert_eq!(state.selected_service, 4);
+
+        assert!(state.handle_key_event(key(KeyCode::PageUp)));
+        assert_eq!(state.selected_service, 0);
+    }
+
+    #[test]
+    fn test_handle_key_event_details_scroll_keys_move_details_offset() {
+        let mut state = setup_test_state(1);
+        state.details_scroll.visible_items = 1;
+
+        assert!(state.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT)));
+        assert!(state.details_scroll.offset > 0);
+        let scrolled = state.details_scroll.offset;
+
+        assert!(state.handle_key_event(key(KeyCode::Char('J'))));
+        assert_eq!(state.details_scroll.offset, scrolled + 1);
+
+        assert!(state.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)));
+        assert_eq!(state.details_scroll.offset, scrolled);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('K'))));
+        assert_eq!(state.details_scroll.offset, scrolled - 1);
+    }
+
+    #[test]
+    fn test_handle_key_event_sort_keys_cycle_field_and_flip_direction() {
+        let mut state = setup_test_state(1);
+        assert_eq!(state.sort_field, SortField::Host);
+        assert_eq!(state.sort_direction, SortDirection::Ascending);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('s'))));
+        assert_eq!(state.sort_field, SortField::ServiceType);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('S'))));
+        assert_eq!(state.sort_field, SortField::Host);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('o'))));
+        assert_eq!(state.sort_direction, SortDirection::Descending);
+    }
+
+    #[test]
+    fn test_handle_key_event_service_type_input_editing_and_apply() {
+        let mut state = setup_test_state(1);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('a'))));
+        assert!(state.service_type_input.is_active());
+
+        assert!(state.handle_key_event(key(KeyCode::Char('_'))));
+        assert!(state.handle_key_event(key(KeyCode::Char('x'))));
+        assert_eq!(state.service_type_input.text(), "_x");
+
+        assert!(state.handle_key_event(key(KeyCode::Backspace)));
+        assert_eq!(state.service_type_input.text(), "_");
+
+        assert!(state.handle_key_event(key(KeyCode::Enter)));
+        assert!(!state.service_type_input.is_active());
+        assert!(state.apply_service_type);
+    }
+
+    #[test]
+    fn test_handle_key_event_service_type_input_escape_clears_text() {
+        let mut state = setup_test_state(1);
+        state.start_service_type_input();
+        state.service_type_input.add_char('_');
+
+        assert!(state.handle_key_event(key(KeyCode::Esc)));
+        assert!(!state.service_type_input.is_active());
+        assert!(state.service_type_input.is_empty());
+    }
+
+    #[test]
+    fn test_handle_key_event_filter_input_editing_and_escape_clears_filter() {
+        let mut state = setup_test_state(3);
+
+        assert!(state.handle_key_event(key(KeyCode::Char('/'))));
+        assert!(state.filter_input.is_active());
+
+        assert!(state.handle_key_event(key(KeyCode::Char('t'))));
+        assert_eq!(state.filter_input.text(), "t");
+
+        assert!(state.handle_key_event(key(KeyCode::Enter)));
+        assert!(!state.filter_input.is_active());
+        assert_eq!(state.filter_input.text(), "t");
+
+        state.start_filter_input();
+        assert!(state.handle_key_event(key(KeyCode::Esc)));
+        assert!(state.filter_input.is_empty());
+    }
+
+    #[test]
+    fn test_open_selected_service_url_without_urls_sets_status_message() {
+        let service = create_test_service("ssh1", "_ssh._tcp.local.", 22);
+        let mut state = setup_test_state_with_services(vec![service]);
+
+        state.open_selected_service_url();
+
+        let msg = state
+            .status_message
+            .try_lock()
+            .unwrap()
+            .as_ref()
+            .map(|m| m.text.clone());
+        assert_eq!(msg.as_deref(), Some("No URL found for this service"));
+    }
+
+    #[test]
+    fn test_handle_key_event_noop_navigation_on_empty_state_stays_consistent() {
+        let mut state = setup_test_state(0);
+        for code in [
+            KeyCode::PageDown,
+            KeyCode::PageUp,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::Down,
+            KeyCode::Up,
+        ] {
+            assert!(state.handle_key_event(key(code)));
+        }
+        assert_eq!(state.selected_service, 0);
+    }
+
+    #[test]
+    fn test_active_input_routes_keys_to_filter_then_service_type_input() {
+        let mut state = setup_test_state(3);
+        assert!(state.active_input().is_none());
+
+        state.start_filter_input();
+        assert!(state.handle_key_event(key(KeyCode::Char('j'))));
+        assert_eq!(state.filter_input.text(), "j");
+        assert!(state.service_type_input.is_empty());
+        assert_eq!(state.selected_service, 0);
+
+        state.clear_active_input();
+        assert!(state.active_input().is_none());
+
+        state.start_service_type_input();
+        assert!(state.handle_key_event(key(KeyCode::Char('x'))));
+        assert_eq!(state.service_type_input.text(), "x");
     }
 }
