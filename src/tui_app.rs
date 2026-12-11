@@ -4092,6 +4092,7 @@ pub async fn run_tui(
 mod tests {
     use super::*;
 
+    use std::cmp::Ordering;
     use std::net::IpAddr;
 
     use crate::daemon_status::RunningSnapshot;
@@ -11683,19 +11684,39 @@ mod tests {
         ));
         assert_eq!(state.details_scroll.offset, at_bottom);
     }
-    fn draw_state_text(state: &AppState) -> String {
+    fn draw_state_buffer(state: &AppState) -> ratatui::buffer::Buffer {
         let mut prepared = state.clone();
         prepared.prepare_for_rendering(ratatui::layout::Rect::new(0, 0, 120, 40));
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
         terminal.draw(|f| ui(f, &prepared)).unwrap();
-        terminal
-            .backend()
-            .buffer()
-            .content()
+        terminal.backend().buffer().clone()
+    }
+
+    fn draw_state_text(state: &AppState) -> String {
+        let buffer = draw_state_buffer(state);
+        let area = buffer.area();
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(area.x + x, area.y + y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn lines_to_text(lines: &[ratatui::text::Line<'_>]) -> String {
+        lines
             .iter()
-            .map(|cell| cell.symbol())
-            .collect()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
@@ -11725,11 +11746,14 @@ mod tests {
     }
 
     #[test]
-    fn test_ui_render_loaded_from_file_state_still_shows_services() {
+    fn test_ui_render_loaded_from_file_state_uses_view_only_border_style() {
         let mut state = setup_test_state(1);
+        let live = draw_state_buffer(&state);
         state.loaded_from_file = true;
-        let text = draw_state_text(&state);
-        assert!(text.contains("test0"), "buffer: {text}");
+        let loaded = draw_state_buffer(&state);
+
+        assert_ne!(live[(0, 0)].fg, loaded[(0, 0)].fg);
+        assert_eq!(loaded[(0, 0)].fg, VIEW_ONLY_BORDER_COLOR);
     }
 
     #[test]
@@ -11756,16 +11780,11 @@ mod tests {
             deadline: std::time::Instant::now(),
             verified_at_micros: Some(1_700_000_000_000_000),
         };
-        let text: Vec<String> = create_service_details_text(&service, true, Some(&verified))
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-            })
-            .collect();
-        let joined = text.join("\n");
+        let joined = lines_to_text(&create_service_details_text(
+            &service,
+            true,
+            Some(&verified),
+        ));
         assert!(joined.contains("Advertised by this device"), "{joined}");
         assert!(joined.contains("Verified:"), "{joined}");
 
@@ -11773,11 +11792,11 @@ mod tests {
             deadline: std::time::Instant::now(),
             verified_at_micros: None,
         };
-        let joined = create_service_details_text(&service, false, Some(&in_flight))
-            .iter()
-            .flat_map(|line| line.spans.iter().map(|s| s.content.to_string()))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let joined = lines_to_text(&create_service_details_text(
+            &service,
+            false,
+            Some(&in_flight),
+        ));
         assert!(joined.contains("in progress"), "{joined}");
     }
 
@@ -11785,11 +11804,7 @@ mod tests {
     fn test_create_service_details_text_offline_service_shows_offline() {
         let mut service = create_test_service("test0", "_http._tcp.local.", 8080);
         service.online = false;
-        let joined = create_service_details_text(&service, false, None)
-            .iter()
-            .flat_map(|line| line.spans.iter().map(|s| s.content.to_string()))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let joined = lines_to_text(&create_service_details_text(&service, false, None));
         assert!(joined.contains("Offline"), "{joined}");
     }
 
@@ -11812,8 +11827,6 @@ mod tests {
 
     #[test]
     fn test_compare_services_by_field_address_missing_addresses_sort() {
-        use std::cmp::Ordering;
-
         let mut with_addr = create_test_service("a", "_http._tcp.local.", 1);
         with_addr.addrs = vec![scoped_ip("192.168.1.1")];
         let mut also_with_addr = create_test_service("b", "_http._tcp.local.", 2);
@@ -11852,8 +11865,7 @@ mod tests {
         state.services_scroll.visible_items = 5;
 
         assert!(state.handle_key_event(key(KeyCode::PageDown)));
-        assert!(state.selected_service > 0);
-        let after_page_down = state.selected_service;
+        assert_eq!(state.selected_service, 4);
 
         assert!(state.handle_key_event(key(KeyCode::End)));
         assert_eq!(state.selected_service, 9);
@@ -11861,12 +11873,11 @@ mod tests {
         assert!(state.handle_key_event(key(KeyCode::Home)));
         assert_eq!(state.selected_service, 0);
 
-        assert!(state.handle_key_event(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE)));
-        assert!(state.selected_service > 0);
-        assert_ne!(state.selected_service, after_page_down.max(9));
+        assert!(state.handle_key_event(key(KeyCode::Char('f'))));
+        assert_eq!(state.selected_service, 4);
 
         assert!(state.handle_key_event(key(KeyCode::PageUp)));
-        assert!(state.selected_service < 9);
+        assert_eq!(state.selected_service, 0);
     }
 
     #[test]
@@ -11878,14 +11889,14 @@ mod tests {
         assert!(state.details_scroll.offset > 0);
         let scrolled = state.details_scroll.offset;
 
-        assert!(state.handle_key_event(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::NONE)));
-        assert!(state.details_scroll.offset > scrolled);
+        assert!(state.handle_key_event(key(KeyCode::Char('J'))));
+        assert_eq!(state.details_scroll.offset, scrolled + 1);
 
         assert!(state.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)));
-        assert!(state.details_scroll.offset < scrolled + 1);
+        assert_eq!(state.details_scroll.offset, scrolled);
 
         assert!(state.handle_key_event(key(KeyCode::Char('K'))));
-        assert!(state.details_scroll.offset <= scrolled);
+        assert_eq!(state.details_scroll.offset, scrolled - 1);
     }
 
     #[test]
@@ -11982,6 +11993,37 @@ mod tests {
         ] {
             assert!(state.handle_key_event(key(code)));
         }
+        assert_eq!(state.selected_service, 0);
+    }
+    #[test]
+    fn test_active_input_selects_filter_then_service_type_then_none() {
+        let mut state = setup_test_state(1);
+        assert!(state.active_input().is_none());
+
+        state.start_filter_input();
+        assert!(
+            matches!(state.active_input(), Some(active) if std::ptr::eq(active as *const _, &state.filter_input as *const _))
+        );
+
+        state.start_service_type_input();
+        assert!(
+            matches!(state.active_input(), Some(active) if std::ptr::eq(active as *const _, &state.service_type_input as *const _))
+        );
+
+        state.clear_active_input();
+        assert!(state.active_input().is_none());
+    }
+
+    #[test]
+    fn test_handle_key_event_navigation_keys_are_text_while_input_active() {
+        let mut state = setup_test_state(3);
+        state.start_filter_input();
+
+        assert!(state.handle_key_event(key(KeyCode::Char('j'))));
+        assert_eq!(state.filter_input.text(), "j");
+        assert_eq!(state.selected_service, 0);
+
+        assert!(state.handle_key_event(key(KeyCode::Down)));
         assert_eq!(state.selected_service, 0);
     }
 }

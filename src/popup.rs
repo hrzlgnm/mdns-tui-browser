@@ -1244,13 +1244,7 @@ mod tests {
                 render_metrics_popup(f, f.area(), 1_000, &BTreeMap::new(), Some(&small));
             })
             .unwrap();
-        let rendered: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|cell| cell.symbol())
-            .collect();
+        let rendered = rendered_text(&terminal);
         assert!(rendered.contains("Metrics Controls"));
         assert!(rendered.contains("veth0"));
     }
@@ -1767,13 +1761,16 @@ mod tests {
     }
 
     fn rendered_text(terminal: &ratatui::Terminal<ratatui::backend::TestBackend>) -> String {
-        terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|cell| cell.symbol())
-            .collect()
+        let buffer = terminal.backend().buffer();
+        let area = buffer.area();
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(area.x + x, area.y + y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
@@ -1793,7 +1790,11 @@ mod tests {
         assert!(text.contains("Select URL"), "buffer: {text}");
         assert!(text.contains("http://a.example/one"), "buffer: {text}");
         assert!(text.contains("http://b.example/two"), "buffer: {text}");
-        assert!(text.contains("> http://b.example/two"), "buffer: {text}");
+        let selected_row = text
+            .lines()
+            .find(|line| line.contains("http://b.example/two"))
+            .expect("selected url row");
+        assert!(selected_row.contains('>'), "buffer: {text}");
     }
 
     #[test]
@@ -1811,17 +1812,57 @@ mod tests {
     #[test]
     fn test_popup_defaults_match_new_empty_popups() {
         let help = HelpPopup::default();
-        assert!(!help.active);
-        assert_eq!(help.scroll.offset, 0);
+        let help_new = HelpPopup::new();
+        assert_eq!(help.active, help_new.active);
+        assert_eq!(help.scroll.offset, help_new.scroll.offset);
 
         let metrics = MetricsPopup::default();
-        assert!(!metrics.active);
-        assert_eq!(metrics.scroll.offset, 0);
+        let metrics_new = MetricsPopup::new();
+        assert_eq!(metrics.active, metrics_new.active);
+        assert_eq!(metrics.scroll.offset, metrics_new.scroll.offset);
 
         let urls = UrlSelectionPopup::default();
-        assert!(!urls.is_active());
-        assert!(urls.urls.is_empty());
-        assert_eq!(urls.selected_index, 0);
+        let urls_new = UrlSelectionPopup::new();
+        assert_eq!(urls.is_active(), urls_new.is_active());
+        assert_eq!(urls.urls, urls_new.urls);
+        assert_eq!(urls.selected_index, urls_new.selected_index);
+    }
+
+    #[test]
+    fn test_url_selection_popup_render_zero_and_single_urls() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+
+        let mut empty = UrlSelectionPopup::new();
+        empty.show(vec![]);
+        terminal.draw(|f| empty.render(f, f.area())).unwrap();
+        let text = rendered_text(&terminal);
+        // Zero URLs renders nothing, even though the popup is active.
+        assert!(!text.contains("Select URL"), "buffer: {text}");
+        assert!(text.trim().is_empty(), "buffer: {text}");
+
+        let mut single = UrlSelectionPopup::new();
+        single.show(vec!["http://only.example/".to_string()]);
+        terminal.draw(|f| single.render(f, f.area())).unwrap();
+        let text = rendered_text(&terminal);
+        assert!(text.contains("http://only.example/"), "buffer: {text}");
+    }
+
+    #[test]
+    fn test_url_selection_popup_render_many_urls_shows_selected_last() {
+        let urls: Vec<String> = (0..30)
+            .map(|i| format!("http://host{i}.example/"))
+            .collect();
+        let mut popup = UrlSelectionPopup::new();
+        popup.show(urls);
+        popup.selected_index = 29;
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+
+        terminal.draw(|f| popup.render(f, f.area())).unwrap();
+
+        let text = rendered_text(&terminal);
+        assert!(text.contains("http://host29.example/"), "buffer: {text}");
     }
 
     #[test]
@@ -1879,19 +1920,17 @@ mod tests {
 
         let text = content_text(&generate_metrics_content(&metrics, None));
 
-        assert!(
-            text.iter()
-                .any(|line| line == " Daemon Metrics (from ServiceDaemon):")
-        );
-        let answers = text
+        let trimmed: Vec<&str> = text.iter().map(|line| line.trim()).collect();
+        assert!(trimmed.contains(&"Daemon Metrics (from ServiceDaemon):"));
+        let answers = trimmed
             .iter()
-            .position(|line| line == "   answers received: 2")
+            .position(|line| *line == "answers received: 2")
             .expect("daemon answers line");
-        let queries = text
+        let queries = trimmed
             .iter()
-            .position(|line| line == "   queries sent: 7")
+            .position(|line| *line == "queries sent: 7")
             .expect("daemon queries line");
         assert!(answers < queries, "daemon metrics sorted by clean key");
-        assert!(text.iter().any(|line| line == "   custom zeta: 1"));
+        assert!(trimmed.contains(&"custom zeta: 1"));
     }
 }

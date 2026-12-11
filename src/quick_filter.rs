@@ -496,18 +496,16 @@ impl QuickFilter {
 
 #[cfg(test)]
 mod tests {
-    #![forbid(unsafe_code)]
+    use super::*;
 
-    use super::{MatchTier, Relevance, windows_of};
-
-    fn relevance(tier: MatchTier, score: u16) -> Relevance {
+    fn make_relevance(tier: MatchTier, score: u16) -> Relevance {
         Relevance { tier, score }
     }
 
     #[test]
     fn test_best_of_keeps_better_tier_from_either_side() {
-        let better = relevance(MatchTier::Contiguous, 1);
-        let worse = relevance(MatchTier::Fuzzy, 99);
+        let better = make_relevance(MatchTier::Contiguous, 1);
+        let worse = make_relevance(MatchTier::Fuzzy, 99);
         assert_eq!(better.best_of(worse).tier, MatchTier::Contiguous);
         assert_eq!(worse.best_of(better).tier, MatchTier::Contiguous);
         assert_eq!(better.best_of(worse).score, 1);
@@ -515,8 +513,8 @@ mod tests {
 
     #[test]
     fn test_best_of_equal_tier_keeps_higher_score() {
-        let low = relevance(MatchTier::Typo, 3);
-        let high = relevance(MatchTier::Typo, 9);
+        let low = make_relevance(MatchTier::Typo, 3);
+        let high = make_relevance(MatchTier::Typo, 9);
         assert_eq!(low.best_of(high).score, 9);
         assert_eq!(high.best_of(low).score, 9);
     }

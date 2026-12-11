@@ -747,7 +747,7 @@ pub mod tests {
 
     use super::*;
 
-    use mdns_sd::{InterfaceId, ScopedIpV4};
+    use mdns_sd::{InterfaceId, ScopedIpV4, ServiceInfo, TxtProperty};
 
     pub fn scoped_ip(s: &str) -> ScopedIp {
         ScopedIp::from(s.parse::<IpAddr>().unwrap())
@@ -861,8 +861,6 @@ pub mod tests {
 
     #[test]
     fn test_service_entry_from_resolved_service_sorts_addresses_and_properties() {
-        use mdns_sd::{ServiceInfo, TxtProperty};
-
         let properties = vec![
             TxtProperty::from(("b", "2")),
             TxtProperty::from("a"),

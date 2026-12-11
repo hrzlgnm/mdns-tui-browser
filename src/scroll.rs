@@ -65,9 +65,10 @@ mod tests {
 
     #[test]
     fn test_scroll_state_default_matches_new() {
-        let scroll = ScrollState::default();
-        assert_eq!(scroll.offset, 0);
-        assert_eq!(scroll.visible_items, 0);
+        let default = ScrollState::default();
+        let new = ScrollState::new();
+        assert_eq!(default.offset, new.offset);
+        assert_eq!(default.visible_items, new.visible_items);
     }
 
     #[test]
