@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.50.2](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.50.1...v1.50.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* name AUR signature source .sig so makepkg verifies it ([#907](https://github.com/hrzlgnm/mdns-tui-browser/issues/907)) ([df8fda7](https://github.com/hrzlgnm/mdns-tui-browser/commit/df8fda74a539aa80887e3c6971b0e322eb2ec7c7))
+
+
+### Dependencies
+
+* lock file maintenance ([#908](https://github.com/hrzlgnm/mdns-tui-browser/issues/908)) ([34862e9](https://github.com/hrzlgnm/mdns-tui-browser/commit/34862e955e3bce1ed0c53cd564c5fddb1ec2aaa1))
+* update rust crate tokio to v1.54.2 ([#905](https://github.com/hrzlgnm/mdns-tui-browser/issues/905)) ([1ed2172](https://github.com/hrzlgnm/mdns-tui-browser/commit/1ed2172a299b9a58f3a2b91c0d9ded8a6298818e))
+
 ## [1.50.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.50.0...v1.50.1) (2026-12-11)
 
 
