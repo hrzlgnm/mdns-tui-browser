@@ -245,7 +245,7 @@ jobs:
       # Best-effort: coverage stays informational and never gates CI. The
       # action skips OIDC on fork PRs, where the badge still reflects main.
       - name: 📊 Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         continue-on-error: true # Also covers failures before the upload step (e.g. OIDC token retrieval)
         with:
           use_oidc: true
