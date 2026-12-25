@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.50.3](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.50.2...v1.50.3) (2026-12-25)
+
+
+### Dependencies
+
+* lock file maintenance ([#909](https://github.com/hrzlgnm/mdns-tui-browser/issues/909)) ([676911a](https://github.com/hrzlgnm/mdns-tui-browser/commit/676911af7fdf123b719d2a13727fe6a9f8f16992))
+* lock file maintenance ([#922](https://github.com/hrzlgnm/mdns-tui-browser/issues/922)) ([0053d9b](https://github.com/hrzlgnm/mdns-tui-browser/commit/0053d9b377db4ed7cee77d8222d7165ae73983e7))
+* update codecov/codecov-action action to v7.2.0 ([#925](https://github.com/hrzlgnm/mdns-tui-browser/issues/925)) ([ab5c2e4](https://github.com/hrzlgnm/mdns-tui-browser/commit/ab5c2e4a47c0e803a072ad2cba1aec5678605860))
+* update dependency cargo-nextest to v0.9.154 ([#915](https://github.com/hrzlgnm/mdns-tui-browser/issues/915)) ([b47f58d](https://github.com/hrzlgnm/mdns-tui-browser/commit/b47f58daf9dc2603f14200ec9ac2423759d12a58))
+* update dependency sccache to v0.22.0 ([#920](https://github.com/hrzlgnm/mdns-tui-browser/issues/920)) ([204e2a9](https://github.com/hrzlgnm/mdns-tui-browser/commit/204e2a9cfedafb147c8e17b714894ebf9a0a8367))
+* update dependency sccache to v0.23.0 ([#926](https://github.com/hrzlgnm/mdns-tui-browser/issues/926)) ([bd290ac](https://github.com/hrzlgnm/mdns-tui-browser/commit/bd290ac14286446990e3b484e1654efaa75e64bb))
+* update ghcr.io/hrzlgnm/mdns-browser-arch-aur-builder:v1 docker digest to 3187ff2 ([#927](https://github.com/hrzlgnm/mdns-tui-browser/issues/927)) ([b0716f8](https://github.com/hrzlgnm/mdns-tui-browser/commit/b0716f8fedb62aff879a26b86ac52f6fc8a9fcd5))
+* update ghcr.io/hrzlgnm/mdns-browser-arch-aur-builder:v1 docker digest to a42e92a ([#914](https://github.com/hrzlgnm/mdns-tui-browser/issues/914)) ([30fd702](https://github.com/hrzlgnm/mdns-tui-browser/commit/30fd7020539c31b5893e3b9944b17890643efb62))
+* update ghcr.io/hrzlgnm/mdns-browser-arch-aur-builder:v1 docker digest to b774611 ([#917](https://github.com/hrzlgnm/mdns-tui-browser/issues/917)) ([b8d4819](https://github.com/hrzlgnm/mdns-tui-browser/commit/b8d4819615261e1098bbcbf5608d4f48d564fe16))
+* update ghcr.io/hrzlgnm/mdns-browser-arch-aur-builder:v1 docker digest to d2b6201 ([#924](https://github.com/hrzlgnm/mdns-tui-browser/issues/924)) ([7f48005](https://github.com/hrzlgnm/mdns-tui-browser/commit/7f480058484167ba7b3006d06d2d849a5b5e24c4))
+* update googleapis/release-please-action digest to 27f1e90 ([#919](https://github.com/hrzlgnm/mdns-tui-browser/issues/919)) ([a4593ed](https://github.com/hrzlgnm/mdns-tui-browser/commit/a4593eda80447837365cf65fd66df37422cae613))
+* update googleapis/release-please-action digest to 551209b ([#911](https://github.com/hrzlgnm/mdns-tui-browser/issues/911)) ([4c4fc30](https://github.com/hrzlgnm/mdns-tui-browser/commit/4c4fc30a69ec6bb788d45aecfbfefc5ee08f693d))
+* update rust crate mdns-sd to 0.23 ([#912](https://github.com/hrzlgnm/mdns-tui-browser/issues/912)) ([5a5fc0f](https://github.com/hrzlgnm/mdns-tui-browser/commit/5a5fc0fa1cd6f0d6ceb04ecfc0c3afaa6ee581e6))
+* update rust crate mdns-sd to v0.23.1 ([#918](https://github.com/hrzlgnm/mdns-tui-browser/issues/918)) ([b52d48b](https://github.com/hrzlgnm/mdns-tui-browser/commit/b52d48bc56c67b38a54a16c6b68b4a4bcbcf8720))
+* update rust crate tokio to v1.55.0 ([#921](https://github.com/hrzlgnm/mdns-tui-browser/issues/921)) ([00b315f](https://github.com/hrzlgnm/mdns-tui-browser/commit/00b315fb09d706c308519cb84e672342aa886651))
+
+
+### Continuous Integration
+
+* add PR title check workflow ([#916](https://github.com/hrzlgnm/mdns-tui-browser/issues/916)) ([8d5c66c](https://github.com/hrzlgnm/mdns-tui-browser/commit/8d5c66c829a3407614d5ae996bf92a54d888320c))
+* key the PR concurrency group on the base commit too ([#913](https://github.com/hrzlgnm/mdns-tui-browser/issues/913)) ([77632bb](https://github.com/hrzlgnm/mdns-tui-browser/commit/77632bb44f94582874acbcb16885a877f5425a34))
+* stop cancelled runs leaving failed required checks ([#923](https://github.com/hrzlgnm/mdns-tui-browser/issues/923)) ([d434484](https://github.com/hrzlgnm/mdns-tui-browser/commit/d434484132b4b8b296a5521a25fbdbf971f254f8))
+* use shared Tauri builder images ([#928](https://github.com/hrzlgnm/mdns-tui-browser/issues/928)) ([a1150b8](https://github.com/hrzlgnm/mdns-tui-browser/commit/a1150b829a45050c975576a099803a0fb5929c01))
+
 ## [1.50.2](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.50.1...v1.50.2) (2026-12-12)
 
 
