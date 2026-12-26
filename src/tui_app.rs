@@ -12019,4 +12019,141 @@ mod tests {
         assert!(state.handle_key_event(key(KeyCode::Char('x'))));
         assert_eq!(state.service_type_input.text(), "x");
     }
+
+    fn start_test_daemon(port: u16) -> ServiceDaemon {
+        ServiceDaemon::new_with_port(port).expect("daemon starts")
+    }
+
+    fn daemon_snapshot(daemon: &ServiceDaemon) -> RunningSnapshot {
+        let status = daemon
+            .status()
+            .expect("status request accepted")
+            .recv_timeout(Duration::from_secs(5))
+            .expect("daemon reports status");
+        match DaemonSnapshot::from_status(&status).expect("running status converts") {
+            DaemonSnapshot::Running(running) => running,
+            DaemonSnapshot::Shutdown => panic!("daemon unexpectedly shut down"),
+        }
+    }
+
+    fn shutdown_test_daemon(daemon: &ServiceDaemon) {
+        daemon
+            .shutdown()
+            .expect("shutdown request accepted")
+            .recv_timeout(Duration::from_secs(5))
+            .expect("daemon acknowledges shutdown");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match daemon.status() {
+                Ok(rx)
+                    if matches!(
+                        rx.recv_timeout(Duration::from_millis(50)),
+                        Ok(mdns_sd::DaemonStatus::Shutdown)
+                    ) =>
+                {
+                    return;
+                }
+                _ => {}
+            }
+            assert!(Instant::now() < deadline, "daemon did not stop");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn test_configure_interfaces_empty_keeps_default_interfaces() {
+        let daemon = start_test_daemon(53540);
+        let before = daemon_snapshot(&daemon);
+        let before_names: Vec<_> = before.interfaces.iter().map(|i| i.name.clone()).collect();
+        assert!(
+            !before_names.is_empty(),
+            "daemon reports at least its loopback interface"
+        );
+
+        configure_interfaces(&daemon, &[], false, false).expect("no-op configuration succeeds");
+
+        let after = daemon_snapshot(&daemon);
+        let after_names: Vec<_> = after.interfaces.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(after_names, before_names);
+        shutdown_test_daemon(&daemon);
+    }
+
+    #[test]
+    fn test_configure_interfaces_selects_only_requested_interfaces() {
+        let daemon = start_test_daemon(53541);
+        let before = daemon_snapshot(&daemon);
+        let selected = before
+            .interfaces
+            .last()
+            .expect("daemon reports at least its loopback interface")
+            .name
+            .clone();
+
+        configure_interfaces(&daemon, std::slice::from_ref(&selected), false, false)
+            .expect("known interface enables");
+
+        let after = daemon_snapshot(&daemon);
+        let names: Vec<_> = after.interfaces.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, vec![selected]);
+        shutdown_test_daemon(&daemon);
+    }
+
+    #[test]
+    fn test_configure_interfaces_disable_ipv4_hides_ipv4_memberships() {
+        let daemon = start_test_daemon(53542);
+        let before = daemon_snapshot(&daemon);
+        assert!(
+            before.interfaces.iter().any(|i| i.ipv4.is_some()),
+            "daemon reports an IPv4 membership to disable"
+        );
+
+        configure_interfaces(&daemon, &[], true, false).expect("IPv4 mask applies");
+
+        let after = daemon_snapshot(&daemon);
+        assert!(after.interfaces.iter().all(|i| i.ipv4.is_none()));
+        shutdown_test_daemon(&daemon);
+    }
+
+    #[test]
+    fn test_configure_interfaces_disable_ipv6_hides_ipv6_memberships() {
+        let daemon = start_test_daemon(53543);
+        configure_interfaces(&daemon, &[], false, true).expect("IPv6 mask applies");
+        let after = daemon_snapshot(&daemon);
+        assert!(after.interfaces.iter().all(|i| i.ipv6.is_none()));
+        shutdown_test_daemon(&daemon);
+    }
+
+    #[test]
+    fn test_configure_interfaces_reports_error_when_daemon_is_down() {
+        let daemon = start_test_daemon(53544);
+        shutdown_test_daemon(&daemon);
+
+        let err = configure_interfaces(&daemon, &["eth0".to_string()], false, false)
+            .expect_err("interface selection needs a running daemon");
+        let message = err.to_string();
+        assert!(
+            message.starts_with("Failed to disable all interfaces: "),
+            "unexpected message: {message}"
+        );
+        assert!(
+            message.contains("daemon has shut down"),
+            "message: {message}"
+        );
+
+        let err = configure_interfaces(&daemon, &[], true, false)
+            .expect_err("disabling IPv4 needs a running daemon");
+        let message = err.to_string();
+        assert!(
+            message.starts_with("Failed to disable IPv4: "),
+            "unexpected message: {message}"
+        );
+
+        let err = configure_interfaces(&daemon, &[], false, true)
+            .expect_err("disabling IPv6 needs a running daemon");
+        let message = err.to_string();
+        assert!(
+            message.starts_with("Failed to disable IPv6: "),
+            "unexpected message: {message}"
+        );
+    }
 }
