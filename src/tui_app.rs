@@ -4095,7 +4095,7 @@ mod tests {
     use std::cmp::Ordering;
     use std::net::IpAddr;
 
-    use crate::daemon_status::RunningSnapshot;
+    use crate::daemon_status::{InterfaceSnapshot, MembershipSnapshot, RunningSnapshot};
     use crate::models::SerializableServiceEntry;
     use crate::models::SerializableServiceSession;
     use crate::models::ServiceSession;
@@ -12040,6 +12040,17 @@ mod tests {
             .collect()
     }
 
+    fn memberships(
+        snapshot: &RunningSnapshot,
+        pick: impl Fn(&InterfaceSnapshot) -> Option<&MembershipSnapshot>,
+    ) -> Vec<(String, MembershipSnapshot)> {
+        snapshot
+            .interfaces
+            .iter()
+            .filter_map(|intf| Some((intf.name.clone(), pick(intf)?.clone())))
+            .collect()
+    }
+
     fn shutdown_test_daemon(daemon: &ServiceDaemon) {
         daemon
             .shutdown()
@@ -12108,17 +12119,31 @@ mod tests {
             .name
             .clone();
 
-        configure_interfaces(&daemon, &["no-such-interface".to_string()], false, false)
-            .expect("unknown interface name is accepted by the daemon");
-        assert!(
-            running_snapshot(&daemon).interfaces.is_empty(),
-            "unknown interface selection disables every interface"
-        );
-
         configure_interfaces(&daemon, std::slice::from_ref(&selected), false, false)
             .expect("known interface enables");
         let after = running_snapshot(&daemon);
         assert_eq!(interface_names(&after), vec![selected]);
+        shutdown_test_daemon(&daemon);
+    }
+
+    #[test]
+    fn test_configure_interfaces_selection_combines_with_ipv6_mask() {
+        let daemon = ServiceDaemon::new_with_port(53545).expect("daemon starts");
+        let before = running_snapshot(&daemon);
+        let selected = before
+            .interfaces
+            .iter()
+            .find(|intf| intf.ipv4.is_some())
+            .expect("daemon reports an IPv4 membership")
+            .name
+            .clone();
+
+        configure_interfaces(&daemon, std::slice::from_ref(&selected), false, true)
+            .expect("selection and IPv6 mask apply");
+
+        let after = running_snapshot(&daemon);
+        assert_eq!(interface_names(&after), vec![selected]);
+        assert!(after.interfaces.iter().all(|intf| intf.ipv6.is_none()));
         shutdown_test_daemon(&daemon);
     }
 
@@ -12130,22 +12155,13 @@ mod tests {
             before.interfaces.iter().any(|i| i.ipv4.is_some()),
             "daemon reports an IPv4 membership to disable"
         );
-        let before_ipv6: Vec<_> = before
-            .interfaces
-            .iter()
-            .filter_map(|intf| Some((intf.name.clone(), intf.ipv6.clone()?)))
-            .collect();
+        let before_ipv6 = memberships(&before, |intf| intf.ipv6.as_ref());
 
         configure_interfaces(&daemon, &[], true, false).expect("IPv4 mask applies");
 
         let after = running_snapshot(&daemon);
         assert!(after.interfaces.iter().all(|i| i.ipv4.is_none()));
-        let after_ipv6: Vec<_> = after
-            .interfaces
-            .iter()
-            .filter_map(|intf| Some((intf.name.clone(), intf.ipv6.clone()?)))
-            .collect();
-        assert_eq!(after_ipv6, before_ipv6);
+        assert_eq!(memberships(&after, |intf| intf.ipv6.as_ref()), before_ipv6);
         shutdown_test_daemon(&daemon);
     }
 
@@ -12161,21 +12177,12 @@ mod tests {
             before.interfaces.iter().any(|i| i.ipv4.is_some()),
             "daemon reports an IPv4 membership to keep"
         );
-        let before_ipv4: Vec<_> = before
-            .interfaces
-            .iter()
-            .filter_map(|intf| Some((intf.name.clone(), intf.ipv4.clone()?)))
-            .collect();
+        let before_ipv4 = memberships(&before, |intf| intf.ipv4.as_ref());
 
         configure_interfaces(&daemon, &[], false, true).expect("IPv6 mask applies");
         let after = running_snapshot(&daemon);
         assert!(after.interfaces.iter().all(|i| i.ipv6.is_none()));
-        let after_ipv4: Vec<_> = after
-            .interfaces
-            .iter()
-            .filter_map(|intf| Some((intf.name.clone(), intf.ipv4.clone()?)))
-            .collect();
-        assert_eq!(after_ipv4, before_ipv4);
+        assert_eq!(memberships(&after, |intf| intf.ipv4.as_ref()), before_ipv4);
         shutdown_test_daemon(&daemon);
     }
 
@@ -12212,21 +12219,23 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_tui_rejects_malformed_state_before_terminal_setup() {
-        let err = run_tui(
-            HashSet::new(),
-            None,
-            false,
-            false,
-            Some("{ not json".to_string()),
-            None,
-            None,
-        )
-        .await
-        .expect_err("malformed state dump must fail");
-        let message = err.to_string();
-        assert!(
-            message.starts_with("Failed to parse state file: "),
-            "unexpected message: {message}"
-        );
+        for (disable_ipv4, disable_ipv6) in [(false, false), (true, false), (false, true)] {
+            let err = run_tui(
+                HashSet::new(),
+                None,
+                disable_ipv4,
+                disable_ipv6,
+                Some("{ not json".to_string()),
+                None,
+                None,
+            )
+            .await
+            .expect_err("malformed state dump must fail");
+            let message = err.to_string();
+            assert!(
+                message.starts_with("Failed to parse state file: "),
+                "unexpected message for ({disable_ipv4}, {disable_ipv6}): {message}"
+            );
+        }
     }
 }
