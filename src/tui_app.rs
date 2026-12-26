@@ -12143,18 +12143,14 @@ mod tests {
             .expect("daemon reports at least two interfaces")
             .name
             .clone();
-        let other_names: Vec<String> = interface_names(&before)
-            .into_iter()
-            .filter(|name| name != &selected)
-            .collect();
 
         configure_interfaces(&daemon, std::slice::from_ref(&selected), false, false)
             .expect("known interface enables");
         let after_names = interface_names(&running_snapshot(&daemon));
-        assert_eq!(after_names, vec![selected]);
-        assert!(
-            other_names.iter().all(|name| !after_names.contains(name)),
-            "every other interface must be disabled, still present: {other_names:?}"
+        assert_eq!(
+            after_names,
+            vec![selected],
+            "only the selected interface remains"
         );
         shutdown_test_daemon(&daemon);
     }
@@ -12164,20 +12160,17 @@ mod tests {
         let daemon = ServiceDaemon::new_with_port(53545).expect("daemon starts");
         let _shutdown = ShutdownOnDrop(&daemon);
         let before = running_snapshot(&daemon);
-        let (has_v4, has_v6) = (has_ipv4(&before), has_ipv6(&before));
-        if !has_v4 || !has_v6 {
-            eprintln!(
-                "skipping test_configure_interfaces_selection_combines_with_ipv6_mask: daemon reports has_ipv4={has_v4}, has_ipv6={has_v6}"
-            );
-            return;
-        }
-        let selected = before
+        let Some(selected) = before
             .interfaces
             .iter()
-            .find(|intf| intf.ipv4.is_some())
-            .expect("daemon reports an IPv4 membership")
-            .name
-            .clone();
+            .find(|intf| intf.ipv4.is_some() && intf.ipv6.is_some())
+            .map(|intf| intf.name.clone())
+        else {
+            eprintln!(
+                "skipping test_configure_interfaces_selection_combines_with_ipv6_mask: no interface reports both IPv4 and IPv6 memberships"
+            );
+            return;
+        };
 
         configure_interfaces(&daemon, std::slice::from_ref(&selected), false, true)
             .expect("selection and IPv6 mask apply");
@@ -12193,10 +12186,9 @@ mod tests {
         let daemon = ServiceDaemon::new_with_port(53542).expect("daemon starts");
         let _shutdown = ShutdownOnDrop(&daemon);
         let before = running_snapshot(&daemon);
-        let (has_v4, has_v6) = (has_ipv4(&before), has_ipv6(&before));
-        if !has_v4 || !has_v6 {
+        if !has_ipv4(&before) {
             eprintln!(
-                "skipping test_configure_interfaces_disable_ipv4_hides_ipv4_memberships: daemon reports has_ipv4={has_v4}, has_ipv6={has_v6}"
+                "skipping test_configure_interfaces_disable_ipv4_hides_ipv4_memberships: daemon reports no IPv4 membership"
             );
             return;
         }
@@ -12215,10 +12207,9 @@ mod tests {
         let daemon = ServiceDaemon::new_with_port(53543).expect("daemon starts");
         let _shutdown = ShutdownOnDrop(&daemon);
         let before = running_snapshot(&daemon);
-        let (has_v4, has_v6) = (has_ipv4(&before), has_ipv6(&before));
-        if !has_v4 || !has_v6 {
+        if !has_ipv6(&before) {
             eprintln!(
-                "skipping test_configure_interfaces_disable_ipv6_hides_ipv6_memberships: daemon reports has_ipv4={has_v4}, has_ipv6={has_v6}"
+                "skipping test_configure_interfaces_disable_ipv6_hides_ipv6_memberships: daemon reports no IPv6 membership"
             );
             return;
         }
