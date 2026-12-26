@@ -12020,7 +12020,7 @@ mod tests {
         assert_eq!(state.service_type_input.text(), "x");
     }
 
-    fn daemon_snapshot(daemon: &ServiceDaemon) -> RunningSnapshot {
+    fn running_snapshot(daemon: &ServiceDaemon) -> RunningSnapshot {
         let status = daemon
             .status()
             .expect("status request accepted")
@@ -12084,7 +12084,7 @@ mod tests {
     #[test]
     fn test_configure_interfaces_empty_keeps_default_interfaces() {
         let daemon = ServiceDaemon::new_with_port(53540).expect("daemon starts");
-        let before_names = interface_names(&daemon_snapshot(&daemon));
+        let before_names = interface_names(&running_snapshot(&daemon));
         assert!(
             !before_names.is_empty(),
             "daemon reports at least its loopback interface"
@@ -12092,7 +12092,7 @@ mod tests {
 
         configure_interfaces(&daemon, &[], false, false).expect("no-op configuration succeeds");
 
-        let after_names = interface_names(&daemon_snapshot(&daemon));
+        let after_names = interface_names(&running_snapshot(&daemon));
         assert_eq!(after_names, before_names);
         shutdown_test_daemon(&daemon);
     }
@@ -12100,7 +12100,7 @@ mod tests {
     #[test]
     fn test_configure_interfaces_selects_only_requested_interfaces() {
         let daemon = ServiceDaemon::new_with_port(53541).expect("daemon starts");
-        let before = daemon_snapshot(&daemon);
+        let before = running_snapshot(&daemon);
         let selected = before
             .interfaces
             .first()
@@ -12111,13 +12111,13 @@ mod tests {
         configure_interfaces(&daemon, &["no-such-interface".to_string()], false, false)
             .expect("unknown interface name is accepted by the daemon");
         assert!(
-            daemon_snapshot(&daemon).interfaces.is_empty(),
+            running_snapshot(&daemon).interfaces.is_empty(),
             "unknown interface selection disables every interface"
         );
 
         configure_interfaces(&daemon, std::slice::from_ref(&selected), false, false)
             .expect("known interface enables");
-        let after = daemon_snapshot(&daemon);
+        let after = running_snapshot(&daemon);
         assert_eq!(interface_names(&after), vec![selected]);
         shutdown_test_daemon(&daemon);
     }
@@ -12125,31 +12125,57 @@ mod tests {
     #[test]
     fn test_configure_interfaces_disable_ipv4_hides_ipv4_memberships() {
         let daemon = ServiceDaemon::new_with_port(53542).expect("daemon starts");
-        let before = daemon_snapshot(&daemon);
+        let before = running_snapshot(&daemon);
         assert!(
             before.interfaces.iter().any(|i| i.ipv4.is_some()),
             "daemon reports an IPv4 membership to disable"
         );
+        let before_ipv6: Vec<_> = before
+            .interfaces
+            .iter()
+            .filter_map(|intf| Some((intf.name.clone(), intf.ipv6.clone()?)))
+            .collect();
 
         configure_interfaces(&daemon, &[], true, false).expect("IPv4 mask applies");
 
-        let after = daemon_snapshot(&daemon);
+        let after = running_snapshot(&daemon);
         assert!(after.interfaces.iter().all(|i| i.ipv4.is_none()));
+        let after_ipv6: Vec<_> = after
+            .interfaces
+            .iter()
+            .filter_map(|intf| Some((intf.name.clone(), intf.ipv6.clone()?)))
+            .collect();
+        assert_eq!(after_ipv6, before_ipv6);
         shutdown_test_daemon(&daemon);
     }
 
     #[test]
     fn test_configure_interfaces_disable_ipv6_hides_ipv6_memberships() {
         let daemon = ServiceDaemon::new_with_port(53543).expect("daemon starts");
-        let before = daemon_snapshot(&daemon);
+        let before = running_snapshot(&daemon);
         assert!(
             before.interfaces.iter().any(|i| i.ipv6.is_some()),
             "daemon reports an IPv6 membership to disable"
         );
+        assert!(
+            before.interfaces.iter().any(|i| i.ipv4.is_some()),
+            "daemon reports an IPv4 membership to keep"
+        );
+        let before_ipv4: Vec<_> = before
+            .interfaces
+            .iter()
+            .filter_map(|intf| Some((intf.name.clone(), intf.ipv4.clone()?)))
+            .collect();
 
         configure_interfaces(&daemon, &[], false, true).expect("IPv6 mask applies");
-        let after = daemon_snapshot(&daemon);
+        let after = running_snapshot(&daemon);
         assert!(after.interfaces.iter().all(|i| i.ipv6.is_none()));
+        let after_ipv4: Vec<_> = after
+            .interfaces
+            .iter()
+            .filter_map(|intf| Some((intf.name.clone(), intf.ipv4.clone()?)))
+            .collect();
+        assert_eq!(after_ipv4, before_ipv4);
         shutdown_test_daemon(&daemon);
     }
 
@@ -12171,5 +12197,36 @@ mod tests {
         );
         assert_configure_error(&daemon, &[], true, false, "Failed to disable IPv4: ");
         assert_configure_error(&daemon, &[], false, true, "Failed to disable IPv6: ");
+    }
+
+    #[tokio::test]
+    async fn test_run_tui_rejects_disabling_both_ip_versions() {
+        let err = run_tui(HashSet::new(), None, true, true, None, None, None)
+            .await
+            .expect_err("disabling both IP versions must fail");
+        assert_eq!(
+            err.to_string(),
+            "Cannot disable both IPv4 and IPv6. At least one must be enabled."
+        );
+    }
+
+    #[tokio::test]
+    async fn test_run_tui_rejects_malformed_state_before_terminal_setup() {
+        let err = run_tui(
+            HashSet::new(),
+            None,
+            false,
+            false,
+            Some("{ not json".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect_err("malformed state dump must fail");
+        let message = err.to_string();
+        assert!(
+            message.starts_with("Failed to parse state file: "),
+            "unexpected message: {message}"
+        );
     }
 }
