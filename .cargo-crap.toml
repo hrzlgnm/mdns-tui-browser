@@ -1,15 +1,17 @@
 # Copyright 2026 hrzlgnm
 # SPDX-License-Identifier: MIT
 
-# Fail CI and local runs when a function's CRAP score is above the default 30.
+# Fail CI and local runs when a function's CRAP score is above the threshold.
+threshold = 30.0
 fail-above = true
 
 # Build scripts are not instrumented by llvm-cov, so their functions always
 # score with no coverage.
 exclude = ["build.rs"]
 
-# Known high-CRAP functions tracked for follow-up in separate issues. Remove an
-# entry once its function is split or covered.
+# Known high-CRAP functions temporarily allowed; remove an entry once its
+# function is split or covered. Entries without a path match by function name
+# in any file, so keep exact names here.
 allow = [
     "main",
     "run_tui",

@@ -3,7 +3,7 @@
 
 # Codecov reports coverage but never gates a merge: both status checks are
 # informational, so a partially covered patch cannot fail a PR or block a
-# merge. The CI coverage job is informational too (not part of CI Status).
+# merge. The CI coverage job can still fail from the tests or the CRAP gate.
 coverage:
   status:
     project:

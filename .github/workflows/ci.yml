@@ -186,9 +186,10 @@ jobs:
       id-token: write # Needed for tokenless Codecov upload via GitHub OIDC
     env:
       # The binary entry point (`src/main.rs`) is wiring that the unit
-      # tests never run, so its uncovered lines are excluded. Tests are
-      # inline `#[cfg(test)]` modules, so there is no test-file exclusion.
-      # Every report format below applies this same pattern.
+      # tests never run, so its uncovered lines are excluded from the
+      # Codecov and HTML reports. Tests are inline `#[cfg(test)]` modules,
+      # so there is no test-file exclusion. The CRAP gate uses an unfiltered
+      # LCOV instead.
       COVERAGE_IGNORE_REGEX: "(^|/)src/main\\.rs$"
     steps:
       - name: 🔄 Checkout
@@ -246,18 +247,6 @@ jobs:
           # Unfiltered LCOV so the CRAP gate also sees the binary entry point.
           cargo llvm-cov report --lcov --output-path coverage/lcov-crap.info
 
-      - name: 🧨 CRAP gate
-        shell: bash
-        run: |
-          set -o pipefail
-          {
-            echo '## 🧨 CRAP'
-            echo
-            echo '```text'
-            cargo crap --lcov coverage/lcov-crap.info
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: 📤 Upload coverage reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -265,9 +254,8 @@ jobs:
           path: coverage/
           retention-days: 14
 
-      # Best-effort: the coverage upload stays informational; the CRAP gate
-      # above is what gates. The action skips OIDC on fork PRs, where the badge
-      # still reflects main.
+      # Best-effort: a failed Codecov upload never fails the job. The action
+      # skips OIDC on fork PRs, where the badge still reflects main.
       - name: 📊 Upload coverage to Codecov
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         continue-on-error: true # Also covers failures before the upload step (e.g. OIDC token retrieval)
@@ -276,6 +264,21 @@ jobs:
           files: coverage/lcov.info
           disable_search: true
           fail_ci_if_error: false
+
+      - name: 🧨 CRAP gate
+        shell: bash
+        run: |
+          status=0
+          {
+            echo '## 🧨 CRAP'
+            echo
+            echo '```text'
+            cargo crap --lcov coverage/lcov-crap.info || status=$?
+            echo '```'
+          } > "$RUNNER_TEMP/crap-report.md"
+          cat "$RUNNER_TEMP/crap-report.md"
+          cat "$RUNNER_TEMP/crap-report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   build:
     name: "build"
