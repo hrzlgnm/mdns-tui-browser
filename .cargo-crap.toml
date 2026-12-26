@@ -1,0 +1,21 @@
+# Copyright 2026 hrzlgnm
+# SPDX-License-Identifier: MIT
+
+# Fail CI and local runs when a function's CRAP score is above the default 30.
+fail-above = true
+
+# Build scripts are not instrumented by llvm-cov, so their functions always
+# score with no coverage.
+exclude = ["build.rs"]
+
+# Known high-CRAP functions tracked for follow-up in separate issues. Remove an
+# entry once its function is split or covered.
+allow = [
+    "main",
+    "run_tui",
+    "start_browsing_service_type",
+    "AppState::handle_normal_mode_key",
+    "default_log_dir",
+    "TuiTerminal::new",
+    "handle_suspend",
+]

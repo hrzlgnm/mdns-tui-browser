@@ -99,6 +99,7 @@ jobs:
               - 'packaging/**'
               
             code:
+              - '.cargo-crap.toml'
               - '.github/actions/setup-*/**'
               - '.github/actions/sbom/**'
               - '.github/workflows/build-reusable.yml'
@@ -170,11 +171,11 @@ jobs:
     if: needs.changes.outputs.code == 'true' || needs.changes.outputs.tests == 'true'
     uses: ./.github/workflows/test-reusable.yml
 
-  # Informational only: not part of CI Status and no threshold, so the
-  # coverage tooling never blocks a merge. Kept apart from `tests` and
-  # without sccache, so instrumented objects stay out of the build caches.
+  # Runs the full test suite with coverage for both the Codecov report and
+  # the CRAP gate. Kept apart from `tests` and without sccache, so
+  # instrumented objects stay out of the build caches.
   coverage:
-    name: "📊 Coverage"
+    name: "📊 Coverage & CRAP"
     needs:
       - changes
       - actionlint
@@ -216,6 +217,14 @@ jobs:
           locked: true
           cache-key: ${{ github.job }}-llvm-cov
 
+      - name: 🛠️ cargo-crap
+        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3
+        with:
+          crate: cargo-crap
+          version: 0.13.0
+          locked: true
+          cache-key: ${{ github.job }}-crap
+
       - name: 🧪 Run tests with coverage
         shell: bash
         run: cargo llvm-cov --locked --no-report nextest --profile ci
@@ -234,6 +243,20 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           report --lcov --output-path coverage/lcov.info
           report --html --output-dir coverage
+          # Unfiltered LCOV so the CRAP gate also sees the binary entry point.
+          cargo llvm-cov report --lcov --output-path coverage/lcov-crap.info
+
+      - name: 🧨 CRAP gate
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            echo '## 🧨 CRAP'
+            echo
+            echo '```text'
+            cargo crap --lcov coverage/lcov-crap.info
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 📤 Upload coverage reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -242,8 +265,9 @@ jobs:
           path: coverage/
           retention-days: 14
 
-      # Best-effort: coverage stays informational and never gates CI. The
-      # action skips OIDC on fork PRs, where the badge still reflects main.
+      # Best-effort: the coverage upload stays informational; the CRAP gate
+      # above is what gates. The action skips OIDC on fork PRs, where the badge
+      # still reflects main.
       - name: 📊 Upload coverage to Codecov
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         continue-on-error: true # Also covers failures before the upload step (e.g. OIDC token retrieval)
@@ -419,6 +443,7 @@ jobs:
       - actionlint
       - aur
       - build
+      - coverage
       - lint
       - tests
       - typos
@@ -444,6 +469,7 @@ jobs:
             lint,
             tests,
             build,
+            coverage,
             winget,
             cache-tools,
             lockfile-fresh
