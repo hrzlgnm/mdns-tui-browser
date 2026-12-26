@@ -12020,10 +12020,6 @@ mod tests {
         assert_eq!(state.service_type_input.text(), "x");
     }
 
-    fn start_test_daemon(port: u16) -> ServiceDaemon {
-        ServiceDaemon::new_with_port(port).expect("daemon starts")
-    }
-
     fn daemon_snapshot(daemon: &ServiceDaemon) -> RunningSnapshot {
         let status = daemon
             .status()
@@ -12034,6 +12030,14 @@ mod tests {
             DaemonSnapshot::Running(running) => running,
             DaemonSnapshot::Shutdown => panic!("daemon unexpectedly shut down"),
         }
+    }
+
+    fn interface_names(snapshot: &RunningSnapshot) -> Vec<String> {
+        snapshot
+            .interfaces
+            .iter()
+            .map(|intf| intf.name.clone())
+            .collect()
     }
 
     fn shutdown_test_daemon(daemon: &ServiceDaemon) {
@@ -12060,11 +12064,27 @@ mod tests {
         }
     }
 
+    fn assert_configure_error(
+        daemon: &ServiceDaemon,
+        interfaces: &[String],
+        disable_ipv4: bool,
+        disable_ipv6: bool,
+        expected_prefix: &str,
+    ) -> String {
+        let err = configure_interfaces(daemon, interfaces, disable_ipv4, disable_ipv6)
+            .expect_err("configuration needs a running daemon");
+        let message = err.to_string();
+        assert!(
+            message.starts_with(expected_prefix),
+            "unexpected message: {message}"
+        );
+        message
+    }
+
     #[test]
     fn test_configure_interfaces_empty_keeps_default_interfaces() {
-        let daemon = start_test_daemon(53540);
-        let before = daemon_snapshot(&daemon);
-        let before_names: Vec<_> = before.interfaces.iter().map(|i| i.name.clone()).collect();
+        let daemon = ServiceDaemon::new_with_port(53540).expect("daemon starts");
+        let before_names = interface_names(&daemon_snapshot(&daemon));
         assert!(
             !before_names.is_empty(),
             "daemon reports at least its loopback interface"
@@ -12072,35 +12092,39 @@ mod tests {
 
         configure_interfaces(&daemon, &[], false, false).expect("no-op configuration succeeds");
 
-        let after = daemon_snapshot(&daemon);
-        let after_names: Vec<_> = after.interfaces.iter().map(|i| i.name.clone()).collect();
+        let after_names = interface_names(&daemon_snapshot(&daemon));
         assert_eq!(after_names, before_names);
         shutdown_test_daemon(&daemon);
     }
 
     #[test]
     fn test_configure_interfaces_selects_only_requested_interfaces() {
-        let daemon = start_test_daemon(53541);
+        let daemon = ServiceDaemon::new_with_port(53541).expect("daemon starts");
         let before = daemon_snapshot(&daemon);
         let selected = before
             .interfaces
-            .last()
+            .first()
             .expect("daemon reports at least its loopback interface")
             .name
             .clone();
 
+        configure_interfaces(&daemon, &["no-such-interface".to_string()], false, false)
+            .expect("unknown interface name is accepted by the daemon");
+        assert!(
+            daemon_snapshot(&daemon).interfaces.is_empty(),
+            "unknown interface selection disables every interface"
+        );
+
         configure_interfaces(&daemon, std::slice::from_ref(&selected), false, false)
             .expect("known interface enables");
-
         let after = daemon_snapshot(&daemon);
-        let names: Vec<_> = after.interfaces.iter().map(|i| i.name.clone()).collect();
-        assert_eq!(names, vec![selected]);
+        assert_eq!(interface_names(&after), vec![selected]);
         shutdown_test_daemon(&daemon);
     }
 
     #[test]
     fn test_configure_interfaces_disable_ipv4_hides_ipv4_memberships() {
-        let daemon = start_test_daemon(53542);
+        let daemon = ServiceDaemon::new_with_port(53542).expect("daemon starts");
         let before = daemon_snapshot(&daemon);
         assert!(
             before.interfaces.iter().any(|i| i.ipv4.is_some()),
@@ -12116,7 +12140,13 @@ mod tests {
 
     #[test]
     fn test_configure_interfaces_disable_ipv6_hides_ipv6_memberships() {
-        let daemon = start_test_daemon(53543);
+        let daemon = ServiceDaemon::new_with_port(53543).expect("daemon starts");
+        let before = daemon_snapshot(&daemon);
+        assert!(
+            before.interfaces.iter().any(|i| i.ipv6.is_some()),
+            "daemon reports an IPv6 membership to disable"
+        );
+
         configure_interfaces(&daemon, &[], false, true).expect("IPv6 mask applies");
         let after = daemon_snapshot(&daemon);
         assert!(after.interfaces.iter().all(|i| i.ipv6.is_none()));
@@ -12125,35 +12155,21 @@ mod tests {
 
     #[test]
     fn test_configure_interfaces_reports_error_when_daemon_is_down() {
-        let daemon = start_test_daemon(53544);
+        let daemon = ServiceDaemon::new_with_port(53544).expect("daemon starts");
         shutdown_test_daemon(&daemon);
 
-        let err = configure_interfaces(&daemon, &["eth0".to_string()], false, false)
-            .expect_err("interface selection needs a running daemon");
-        let message = err.to_string();
-        assert!(
-            message.starts_with("Failed to disable all interfaces: "),
-            "unexpected message: {message}"
+        let message = assert_configure_error(
+            &daemon,
+            &["eth0".to_string()],
+            false,
+            false,
+            "Failed to disable all interfaces: ",
         );
         assert!(
             message.contains("daemon has shut down"),
             "message: {message}"
         );
-
-        let err = configure_interfaces(&daemon, &[], true, false)
-            .expect_err("disabling IPv4 needs a running daemon");
-        let message = err.to_string();
-        assert!(
-            message.starts_with("Failed to disable IPv4: "),
-            "unexpected message: {message}"
-        );
-
-        let err = configure_interfaces(&daemon, &[], false, true)
-            .expect_err("disabling IPv6 needs a running daemon");
-        let message = err.to_string();
-        assert!(
-            message.starts_with("Failed to disable IPv6: "),
-            "unexpected message: {message}"
-        );
+        assert_configure_error(&daemon, &[], true, false, "Failed to disable IPv4: ");
+        assert_configure_error(&daemon, &[], false, true, "Failed to disable IPv6: ");
     }
 }
