@@ -3511,16 +3511,22 @@ fn create_service_details_text(
         Span::styled("Type: ", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(service.service_type.clone()),
     ]));
-    if !service.subtypes.is_empty() {
-        lines.push(Line::from(vec![
-            Span::styled("Subtypes: ", Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(service.subtypes.join(", ")),
-        ]));
-    }
     lines.push(Line::from(vec![
         Span::styled("Port: ", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(service.port.to_string()),
     ]));
+
+    // Subtypes
+    if !service.subtypes.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![Span::styled(
+            "Subtypes:",
+            Style::default().add_modifier(Modifier::BOLD),
+        )]));
+        for subtype in &service.subtypes {
+            lines.push(Line::from(subtype.clone()));
+        }
+    }
 
     // Empty line for spacing
     lines.push(Line::from(""));
@@ -6770,9 +6776,13 @@ mod tests {
         assert!(details_text.contains("MyService._http._tcp.local."));
         assert!(details_text.contains("MyService.local."));
         assert!(details_text.contains("_http._tcp.local."));
-        assert!(details_text.contains(
-            "Subtypes: _printer._sub._http._tcp.local., _scanner._sub._http._tcp.local."
-        ));
+        let lines: Vec<String> = details_lines.iter().map(ToString::to_string).collect();
+        assert!(lines.windows(3).any(|window| window
+            == [
+                "Subtypes:",
+                "_printer._sub._http._tcp.local.",
+                "_scanner._sub._http._tcp.local."
+            ]));
         assert!(details_text.contains("8080"));
         assert!(details_text.contains("192.168.1.63"));
         assert!(details_text.contains("192.168.1.20"));
