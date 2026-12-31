@@ -1757,8 +1757,16 @@ impl AppState {
             }
             true
         } else {
-            // Ensure service type exists for filtering purposes
-            self.add_service_type(&service_entry.service_type);
+            // Ensure a listed type covers the service for filtering purposes.
+            // When only its subtype is browsed, the primary type stays
+            // unlisted: a listed type counts as browsed when the user adds it.
+            if !self
+                .service_types
+                .iter()
+                .any(|listed| has_service_type(&service_entry, Some(listed)))
+            {
+                self.add_service_type(&service_entry.service_type);
+            }
             let fullname = service_entry.fullname.clone();
             self.services.push(service_entry);
 
@@ -5872,6 +5880,22 @@ mod tests {
         for selected in ["_ssh._tcp.local.", "_scanner._sub._http._tcp.local."] {
             assert!(!has_service_type(&service, Some(selected)), "{selected}");
         }
+    }
+
+    #[test]
+    fn test_service_found_by_subtype_leaves_primary_type_addable() {
+        let subtype = "_printer._sub._http._tcp.local.";
+        let mut state = create_test_app_state();
+        state.add_service_type(subtype);
+        state.add_or_update_service(create_service_with_subtype(
+            "test",
+            "_http._tcp.local.",
+            80,
+            subtype,
+        ));
+
+        assert_eq!(state.service_types, [subtype]);
+        assert!(state.reserve_service_type("_http._tcp.local."));
     }
 
     #[test]
