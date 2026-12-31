@@ -221,6 +221,7 @@ pub struct SerializableServiceEntry {
     pub fullname: String,
     pub host: String,
     pub service_type: String,
+    /// Live subtypes received for the instance; absent from older dumps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtypes: Vec<String>,
     /// Single browsed subtype, as older dumps store it; only read, never
