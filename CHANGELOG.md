@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.51.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.51.0...v1.51.1) (2026-12-31)
+
+
+### Continuous Integration
+
+* require the full release title to skip CI ([#942](https://github.com/hrzlgnm/mdns-tui-browser/issues/942)) ([f25f74d](https://github.com/hrzlgnm/mdns-tui-browser/commit/f25f74d13f90a47caea285085437f547684a18c7))
+
 ## [1.51.0](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.50.2...v1.51.0) (2026-12-31)
 
 
