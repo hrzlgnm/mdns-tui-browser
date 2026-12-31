@@ -112,7 +112,7 @@ struct SearchSource {
     fullname: String,
     host: String,
     service_type: String,
-    subtype: Option<String>,
+    subtypes: Vec<String>,
     addrs: Vec<ScopedIp>,
     port: u16,
     txt: Vec<String>,
@@ -124,7 +124,7 @@ impl SearchSource {
             fullname: service.fullname.clone(),
             host: service.host.clone(),
             service_type: service.service_type.clone(),
-            subtype: service.subtype.clone(),
+            subtypes: service.subtypes.clone(),
             addrs: service.addrs.clone(),
             port: service.port,
             txt: service.txt.clone(),
@@ -138,7 +138,7 @@ impl SearchSource {
             fullname,
             host,
             service_type,
-            subtype,
+            subtypes,
             addrs,
             port,
             txt,
@@ -146,7 +146,7 @@ impl SearchSource {
         *fullname == service.fullname
             && *host == service.host
             && *service_type == service.service_type
-            && *subtype == service.subtype
+            && *subtypes == service.subtypes
             && *addrs == service.addrs
             && *port == service.port
             && *txt == service.txt
@@ -160,7 +160,7 @@ impl SearchSource {
             self.service_type.to_lowercase(),
             self.port.to_string(),
         ];
-        fields.extend(self.subtype.iter().map(|subtype| subtype.to_lowercase()));
+        fields.extend(self.subtypes.iter().map(|subtype| subtype.to_lowercase()));
         fields.extend(formatted_service_addrs(&self.addrs).map(|addr| addr.to_lowercase()));
         fields.extend(self.txt.iter().map(|entry| entry.to_lowercase()));
         fields
