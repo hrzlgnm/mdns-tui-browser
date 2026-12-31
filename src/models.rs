@@ -310,7 +310,7 @@ pub struct ServiceEntry {
     pub wire_fullname: Option<String>,
     pub host: String,
     pub service_type: String,
-    /// Subtypes the instance currently announces, e.g.
+    /// Live subtypes of the instance received so far, e.g.
     /// `_printer._sub._http._tcp.local.`; lowercase, sorted, and unique.
     pub subtypes: Vec<String>,
     pub addrs: Vec<ScopedIp>,

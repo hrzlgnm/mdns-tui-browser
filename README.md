@@ -371,7 +371,7 @@ When in filter mode (activated with <kbd>/</kbd>):
 
 #### Matching
 The quick filter searches every service field (fullname, host, service type,
-each announced subtype, each address, port, and each TXT record) with typo-tolerant fuzzy matching:
+each live subtype received so far, each address, port, and each TXT record) with typo-tolerant fuzzy matching:
 
 - **Terms**: whitespace-separated terms must all match, in any order; each term must match within a single field
 - **Fuzzy**: a term's characters must appear in order but need not be adjacent (`prn` finds `printer`)
