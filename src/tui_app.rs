@@ -656,6 +656,14 @@ impl AppState {
         removed
     }
 
+    /// Whether a browse feeds the given lowercase canonical type. Browse
+    /// keys may be mixed-case wire names of it.
+    fn is_browsing(&self, service_type: &str) -> bool {
+        self.active_browse_keys
+            .iter()
+            .any(|key| normalize_service_type(key) == service_type)
+    }
+
     // Reservation helpers for the interactive "add service type" flow. These
     // track in-flight browses so the same type cannot be submitted twice while
     // a browse is already pending.
@@ -1757,8 +1765,16 @@ impl AppState {
             }
             true
         } else {
-            // Ensure service type exists for filtering purposes
-            self.add_service_type(&service_entry.service_type);
+            // Ensure a listed type covers the service for filtering purposes.
+            // The primary type stays unlisted when only a subtype is browsed:
+            // adding a type that is already listed does not start a browse.
+            let covered = self
+                .service_types
+                .iter()
+                .any(|listed| has_service_type(&service_entry, Some(listed)));
+            if !covered || self.is_browsing(&service_entry.service_type) {
+                self.add_service_type(&service_entry.service_type);
+            }
             let fullname = service_entry.fullname.clone();
             self.services.push(service_entry);
 
@@ -2211,11 +2227,15 @@ impl AppState {
     }
 }
 
-/// Whether `service` belongs to `selected_type`; `None` selects all types.
+/// Whether `service` belongs to `selected_type`, which may also be one of
+/// its subtypes; `None` selects all types.
 fn has_service_type(service: &ServiceEntry, selected_type: Option<&str>) -> bool {
     // Case-insensitive: daemon and old dumps may use mixed case
-    selected_type
-        .is_none_or(|selected_type| service.service_type.eq_ignore_ascii_case(selected_type))
+    selected_type.is_none_or(|selected_type| {
+        std::iter::once(&service.service_type)
+            .chain(&service.subtypes)
+            .any(|service_type| service_type.eq_ignore_ascii_case(selected_type))
+    })
 }
 
 /// Shows a retained log write failure as the transient status message,
@@ -2497,15 +2517,9 @@ async fn handle_browse_failure(
     error: &Error,
 ) {
     state.active_browse_keys.remove(service_type);
-    // The key may be a mixed-case wire name while the stored type is
-    // lowercase canonical: only prune the type when no other active
-    // browse still feeds it.
+    // Only prune the type when no other active browse still feeds it.
     let canonical = normalize_service_type(service_type);
-    if !state
-        .active_browse_keys
-        .iter()
-        .any(|key| normalize_service_type(key) == canonical)
-    {
+    if !state.is_browsing(&canonical) {
         state.remove_service_type(&canonical);
     }
     state.update_metric(failure_metric_key);
@@ -5848,6 +5862,60 @@ mod tests {
         state.filter_input.set_text("");
         let service = create_test_service("test", "_HTTP._tcp.local.", 8080);
         assert!(state.filter_service(&service));
+    }
+
+    #[test]
+    fn test_has_service_type_matches_primary_type_and_subtypes() {
+        let service = create_service_with_subtype(
+            "test",
+            "_http._tcp.local.",
+            80,
+            "_printer._sub._http._tcp.local.",
+        );
+        for selected in [
+            None,
+            Some("_http._tcp.local."),
+            Some("_printer._sub._http._tcp.local."),
+        ] {
+            assert!(has_service_type(&service, selected), "{selected:?}");
+        }
+        for selected in ["_ssh._tcp.local.", "_scanner._sub._http._tcp.local."] {
+            assert!(!has_service_type(&service, Some(selected)), "{selected}");
+        }
+    }
+
+    #[test]
+    fn test_service_found_by_subtype_leaves_primary_type_addable() {
+        let subtype = "_printer._sub._http._tcp.local.";
+        let mut state = create_test_app_state();
+        state.add_service_type(subtype);
+        state.add_or_update_service(create_service_with_subtype(
+            "test",
+            "_http._tcp.local.",
+            80,
+            subtype,
+        ));
+
+        assert_eq!(state.service_types, [subtype]);
+        assert!(state.reserve_service_type("_http._tcp.local."));
+    }
+
+    #[test]
+    fn test_browsed_primary_type_is_relisted_despite_listed_subtype() {
+        let subtype = "_printer._sub._http._tcp.local.";
+        let mut state = create_test_app_state();
+        state
+            .active_browse_keys
+            .insert("_HTTP._tcp.local.".to_string());
+        state.add_service_type(subtype);
+        state.add_or_update_service(create_service_with_subtype(
+            "test",
+            "_http._tcp.local.",
+            80,
+            subtype,
+        ));
+
+        assert_eq!(state.service_types, ["_http._tcp.local.", subtype]);
     }
 
     #[test]
