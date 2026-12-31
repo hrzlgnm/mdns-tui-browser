@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use mdns_sd::{Error, IfKind, ServiceDaemon, ServiceEvent};
+use mdns_sd::{BrowseOptions, Error, IfKind, ServiceDaemon, ServiceEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -1725,7 +1725,7 @@ impl AppState {
             // Check if any significant fields have changed
             let significant_fields_changed = existing.host != service_entry.host
                 || existing.service_type != service_entry.service_type
-                || existing.subtype != service_entry.subtype
+                || existing.subtypes != service_entry.subtypes
                 || existing.addrs != service_entry.addrs
                 || existing.port != service_entry.port
                 || existing.txt != service_entry.txt
@@ -1745,7 +1745,7 @@ impl AppState {
                 // Update other fields that might have changed
                 existing.host = service_entry.host;
                 existing.service_type = service_entry.service_type;
-                existing.subtype = service_entry.subtype;
+                existing.subtypes = service_entry.subtypes;
                 existing.addrs = service_entry.addrs;
                 existing.port = service_entry.port;
                 existing.txt = service_entry.txt;
@@ -2437,9 +2437,10 @@ async fn browse_with_retry(
     daemon: &ServiceDaemon,
     service_type: &str,
 ) -> Result<mdns_sd::Receiver<ServiceEvent>, Error> {
+    let options = BrowseOptions::new().with_live_subtypes(true);
     let mut attempts = 0;
     loop {
-        match daemon.browse(service_type) {
+        match daemon.browse_with(service_type, options.clone()) {
             Ok(rx) => return Ok(rx),
             Err(Error::Again) if attempts < BROWSE_RETRY_ATTEMPTS => {
                 attempts += 1;
@@ -3498,12 +3499,6 @@ fn create_service_details_text(
     lines.push(Line::from(""));
 
     // Service information
-    let subtype_text = service
-        .subtype
-        .as_ref()
-        .map(|s| s.to_string())
-        .unwrap_or_default();
-
     lines.push(Line::from(vec![
         Span::styled("Fullname: ", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(service.fullname.clone()),
@@ -3516,10 +3511,10 @@ fn create_service_details_text(
         Span::styled("Type: ", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(service.service_type.clone()),
     ]));
-    if !subtype_text.is_empty() {
+    if !service.subtypes.is_empty() {
         lines.push(Line::from(vec![
-            Span::styled("Subtype: ", Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(subtype_text),
+            Span::styled("Subtypes: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(service.subtypes.join(", ")),
         ]));
     }
     lines.push(Line::from(vec![
@@ -4478,7 +4473,7 @@ mod tests {
         subtype: &str,
     ) -> ServiceEntry {
         let mut service = create_test_service(name, service_type, port);
-        service.subtype = Some(subtype.to_string());
+        service.subtypes = vec![subtype.to_string()];
         service
     }
 
@@ -6650,7 +6645,7 @@ mod tests {
             wire_fullname: None,
             host: "testhost.local.".to_string(),
             service_type: "_http._tcp.local.".to_string(),
-            subtype: None,
+            subtypes: vec![],
             addrs: vec![],
             port: 80,
             txt: vec![],
@@ -6747,7 +6742,10 @@ mod tests {
     #[test]
     fn test_create_service_details_text() {
         let mut service = create_test_service("MyService", "_http._tcp.local.", 8080);
-        service.subtype = Some("printer._sub._http._tcp.local.".to_string());
+        service.subtypes = vec![
+            "_printer._sub._http._tcp.local.".to_string(),
+            "_scanner._sub._http._tcp.local.".to_string(),
+        ];
         service.addrs = vec![scoped_ip("192.168.1.63"), scoped_ip("192.168.1.20")];
         service.txt = vec!["key1=value1".to_string(), "key2=value2".to_string()];
         service.online = true;
@@ -6772,7 +6770,9 @@ mod tests {
         assert!(details_text.contains("MyService._http._tcp.local."));
         assert!(details_text.contains("MyService.local."));
         assert!(details_text.contains("_http._tcp.local."));
-        assert!(details_text.contains("printer"));
+        assert!(details_text.contains(
+            "Subtypes: _printer._sub._http._tcp.local., _scanner._sub._http._tcp.local."
+        ));
         assert!(details_text.contains("8080"));
         assert!(details_text.contains("192.168.1.63"));
         assert!(details_text.contains("192.168.1.20"));
@@ -6800,7 +6800,7 @@ mod tests {
 
         assert!(details_text.contains("Last came online:"));
         assert!(details_text.contains("None")); // No addresses
-        assert!(!details_text.contains("Subtype:")); // No subtype
+        assert!(!details_text.contains("Subtypes:")); // No subtype
         assert!(details_text.contains("Status: Online"));
     }
 
@@ -7709,7 +7709,7 @@ mod tests {
                 s.service_type = "_kiosk._tcp.local.".to_string()
             }),
             ("subtype", "kiosk", |s| {
-                s.subtype = Some("_kiosk".to_string())
+                s.subtypes = vec!["_printer".to_string(), "_kiosk".to_string()]
             }),
             ("txt", "kiosk", |s| s.txt = vec!["role=kiosk".to_string()]),
             ("address", "10.20.30.40", |s| {
@@ -8071,7 +8071,7 @@ mod tests {
                 s.service_type = "_lobby._tcp.local.".to_string()
             }),
             ("subtype", "lobby", |s| {
-                s.subtype = Some("_lobby".to_string())
+                s.subtypes = vec!["_lobby".to_string()]
             }),
             ("txt", "lobby", |s| s.txt = vec!["room=lobby".to_string()]),
             ("address", "10.20.30.40", |s| {
@@ -8554,13 +8554,13 @@ mod tests {
 
         // Update service with subtype
         let mut service2 = service1.clone();
-        service2.subtype = Some("_printer".to_string());
+        service2.subtypes = vec!["_printer".to_string()];
 
         let was_updated = state.add_or_update_service(service2);
 
         assert!(was_updated);
         assert_eq!(state.services.len(), 1);
-        assert_eq!(state.services[0].subtype, Some("_printer".to_string()));
+        assert_eq!(state.services[0].subtypes, ["_printer"]);
         assert_eq!(state.metrics.get("services_updated"), Some(&1));
     }
 
@@ -9817,8 +9817,8 @@ mod tests {
             "_printer._sub._http._tcp.local.",
         );
         assert_eq!(
-            service_with_subtype.subtype,
-            Some("_printer._sub._http._tcp.local.".to_string())
+            service_with_subtype.subtypes,
+            ["_printer._sub._http._tcp.local."]
         );
     }
 
@@ -10008,6 +10008,7 @@ mod tests {
             fullname: "test._http._tcp.local.".to_string(),
             host: "test.local.".to_string(),
             service_type: "_http._tcp.local.".to_string(),
+            subtypes: vec![],
             subtype: None,
             addresses: vec!["192.168.1.1".to_string()],
             port: 8080,

@@ -66,7 +66,7 @@ A terminal-based mDNS service browser built with Rust, using `ratatui` for the T
 
 - 🖥️ **Interactive TUI**: Full terminal UI with keyboard navigation
 - 🖱️ **Mouse Support**: Drag borders to resize, click to select, wheel-scroll panes and the help/metrics popups; Shift restores terminal text selection, supporting terminals show a resize pointer, and a drag ends on focus loss (where reported)
-- 📊 **Service Details**: Display IP address with interface info, port, and TXT records
+- 📊 **Service Details**: Display IP address with interface info, port, live subtypes, and TXT records
 - 🔄 **Real-time Updates**: Async architecture for live service discovery
 - ✅ **On-demand Verification**: Reconfirm a selected service with the mDNS daemon's verify query (RFC 6762 §10.4)
 - 📈 **Live Metrics & Daemon Health**: ServiceDaemon and application metrics, socket and multicast-join status per interface, with a warning when binding or joining fails
@@ -371,7 +371,7 @@ When in filter mode (activated with <kbd>/</kbd>):
 
 #### Matching
 The quick filter searches every service field (fullname, host, service type,
-subtype, each address, port, and each TXT record) with typo-tolerant fuzzy matching:
+each announced subtype, each address, port, and each TXT record) with typo-tolerant fuzzy matching:
 
 - **Terms**: whitespace-separated terms must all match, in any order; each term must match within a single field
 - **Fuzzy**: a term's characters must appear in order but need not be adjacent (`prn` finds `printer`)

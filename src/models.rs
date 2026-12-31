@@ -221,7 +221,11 @@ pub struct SerializableServiceEntry {
     pub fullname: String,
     pub host: String,
     pub service_type: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes: Vec<String>,
+    /// Single browsed subtype, as older dumps store it; only read, never
+    /// written.
+    #[serde(default, skip_serializing)]
     pub subtype: Option<String>,
     pub addresses: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero_u16")]
@@ -306,7 +310,9 @@ pub struct ServiceEntry {
     pub wire_fullname: Option<String>,
     pub host: String,
     pub service_type: String,
-    pub subtype: Option<String>,
+    /// Subtypes the instance currently announces, e.g.
+    /// `_printer._sub._http._tcp.local.`; lowercase, sorted, and unique.
+    pub subtypes: Vec<String>,
     pub addrs: Vec<ScopedIp>,
     pub port: u16,
     pub txt: Vec<String>,
@@ -511,6 +517,17 @@ fn service_type_of_fullname(fullname: &str) -> &str {
     ""
 }
 
+/// Subtypes in the form [`ServiceEntry::subtypes`] holds them. DNS names
+/// are case-insensitive, so names differing only in case are one subtype.
+fn canonical_subtypes<'a>(subtypes: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    subtypes
+        .into_iter()
+        .map(|subtype| subtype.to_ascii_lowercase())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 impl From<ResolvedService> for ServiceEntry {
     fn from(resolved_service: ResolvedService) -> Self {
         let current_timestamp = current_timestamp_micros();
@@ -519,10 +536,7 @@ impl From<ResolvedService> for ServiceEntry {
             wire_fullname: Some(resolved_service.get_fullname().to_string()),
             host: resolved_service.get_hostname().to_string(),
             service_type: resolved_service.ty_domain.to_ascii_lowercase(),
-            subtype: resolved_service
-                .get_subtype()
-                .as_ref()
-                .map(|s| s.to_ascii_lowercase()),
+            subtypes: canonical_subtypes(&resolved_service.live_subtypes),
             addrs: {
                 let mut addrs: Vec<ScopedIp> =
                     resolved_service.get_addresses().iter().cloned().collect();
@@ -580,7 +594,8 @@ impl From<&ServiceEntry> for SerializableServiceEntry {
             fullname: entry.fullname.clone(),
             host: entry.host.clone(),
             service_type: entry.service_type.clone(),
-            subtype: entry.subtype.clone(),
+            subtypes: entry.subtypes.clone(),
+            subtype: None,
             addresses: entry.addrs.iter().map(|ip| ip.to_string()).collect(),
             port: entry.port,
             txt_records: entry.txt.clone(),
@@ -637,7 +652,7 @@ impl From<&SerializableServiceEntry> for ServiceEntry {
             host: entry.host.clone(),
             // Older dumps may hold mixed-case types; use lowercase canonical.
             service_type: entry.service_type.to_ascii_lowercase(),
-            subtype: entry.subtype.as_ref().map(|s| s.to_ascii_lowercase()),
+            subtypes: canonical_subtypes(entry.subtypes.iter().chain(&entry.subtype)),
             addrs: entry
                 .addresses
                 .iter()
@@ -761,7 +776,7 @@ pub mod tests {
             wire_fullname: None,
             host: format!("{}.local.", name),
             service_type: service_type.to_string(),
-            subtype: None,
+            subtypes: vec![],
             addrs: vec![ScopedIp::from(addr)],
             port,
             txt: vec![],
@@ -1394,7 +1409,12 @@ pub mod tests {
             fullname: "test._HTTP._tcp.local.".to_string(),
             host: "test.local.".to_string(),
             service_type: "_HTTP._tcp.local.".to_string(),
-            subtype: Some("_Printer._sub._HTTP._tcp.local.".to_string()),
+            subtypes: vec![
+                "_Scanner._sub._HTTP._tcp.local.".to_string(),
+                "_Printer._sub._HTTP._tcp.local.".to_string(),
+                "_printer._sub._http._tcp.local.".to_string(),
+            ],
+            subtype: None,
             addresses: vec![],
             port: 8080,
             txt_records: vec![],
@@ -1409,8 +1429,68 @@ pub mod tests {
         let entry = ServiceEntry::from(&dumped);
         assert_eq!(entry.service_type, "_http._tcp.local.");
         assert_eq!(
-            entry.subtype.as_deref(),
-            Some("_printer._sub._http._tcp.local.")
+            entry.subtypes,
+            [
+                "_printer._sub._http._tcp.local.",
+                "_scanner._sub._http._tcp.local."
+            ]
+        );
+    }
+
+    #[test]
+    fn test_service_entry_from_resolved_service_takes_live_subtypes() {
+        let mut resolved = mdns_sd::ServiceInfo::new(
+            "_http._tcp.local.",
+            "test",
+            "test.local.",
+            "192.168.1.1",
+            8080,
+            None,
+        )
+        .unwrap()
+        .as_resolved_service();
+        assert!(ServiceEntry::from(resolved.clone()).subtypes.is_empty());
+
+        resolved.live_subtypes = [
+            "_Scanner._sub._http._tcp.local.".to_string(),
+            "_printer._sub._http._tcp.local.".to_string(),
+        ]
+        .into();
+        assert_eq!(
+            ServiceEntry::from(resolved).subtypes,
+            [
+                "_printer._sub._http._tcp.local.",
+                "_scanner._sub._http._tcp.local."
+            ]
+        );
+    }
+
+    #[test]
+    fn test_subtypes_round_trip_through_dump() {
+        let mut service = create_test_service("test", "_http._tcp.local.", 8080);
+        service.subtypes = vec![
+            "_printer._sub._http._tcp.local.".to_string(),
+            "_scanner._sub._http._tcp.local.".to_string(),
+        ];
+        let json = serde_json::to_value(SerializableServiceEntry::from(&service)).unwrap();
+        assert!(json.get("subtype").is_none());
+        let loaded: SerializableServiceEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(ServiceEntry::from(&loaded).subtypes, service.subtypes);
+    }
+
+    #[test]
+    fn test_older_dump_subtype_loads_as_subtypes() {
+        let service = create_test_service("test", "_http._tcp.local.", 8080);
+        let mut json = serde_json::to_value(SerializableServiceEntry::from(&service)).unwrap();
+        assert!(json.get("subtypes").is_none());
+        let loaded: SerializableServiceEntry = serde_json::from_value(json.clone()).unwrap();
+        assert!(ServiceEntry::from(&loaded).subtypes.is_empty());
+
+        json["subtype"] = "_Printer._sub._http._tcp.local.".into();
+        let loaded: SerializableServiceEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            ServiceEntry::from(&loaded).subtypes,
+            ["_printer._sub._http._tcp.local."]
         );
     }
 
