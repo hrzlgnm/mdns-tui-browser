@@ -310,6 +310,8 @@ pub struct ServiceEntry {
     /// absent for entries rebuilt from a state dump.
     pub wire_fullname: Option<String>,
     pub host: String,
+    /// Primary service type, also when the service was found by browsing
+    /// one of its subtypes.
     pub service_type: String,
     /// Live subtypes of the instance received so far, e.g.
     /// `_printer._sub._http._tcp.local.`; lowercase, sorted, and unique.
@@ -536,7 +538,7 @@ impl From<ResolvedService> for ServiceEntry {
             fullname: display_fullname(resolved_service.get_fullname()),
             wire_fullname: Some(resolved_service.get_fullname().to_string()),
             host: resolved_service.get_hostname().to_string(),
-            service_type: resolved_service.ty_domain.to_ascii_lowercase(),
+            service_type: resolved_service.get_primary_type().to_ascii_lowercase(),
             subtypes: canonical_subtypes(&resolved_service.live_subtypes),
             addrs: {
                 let mut addrs: Vec<ScopedIp> =
@@ -1463,6 +1465,27 @@ pub mod tests {
                 "_printer._sub._http._tcp.local.",
                 "_scanner._sub._http._tcp.local."
             ]
+        );
+    }
+
+    #[test]
+    fn test_service_entry_from_browsed_subtype_has_primary_service_type() {
+        let mut resolved = mdns_sd::ServiceInfo::new(
+            "_http._tcp.local.",
+            "test",
+            "test.local.",
+            "192.168.1.1",
+            8080,
+            None,
+        )
+        .unwrap()
+        .as_resolved_service();
+        resolved.ty_domain = "_Printer._sub._HTTP._tcp.local.".to_string();
+        resolved.sub_ty_domain = Some(resolved.ty_domain.clone());
+
+        assert_eq!(
+            ServiceEntry::from(resolved).service_type,
+            "_http._tcp.local."
         );
     }
 

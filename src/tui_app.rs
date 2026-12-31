@@ -2211,11 +2211,15 @@ impl AppState {
     }
 }
 
-/// Whether `service` belongs to `selected_type`; `None` selects all types.
+/// Whether `service` belongs to `selected_type`, which may also be one of
+/// its subtypes; `None` selects all types.
 fn has_service_type(service: &ServiceEntry, selected_type: Option<&str>) -> bool {
     // Case-insensitive: daemon and old dumps may use mixed case
-    selected_type
-        .is_none_or(|selected_type| service.service_type.eq_ignore_ascii_case(selected_type))
+    selected_type.is_none_or(|selected_type| {
+        std::iter::once(&service.service_type)
+            .chain(&service.subtypes)
+            .any(|service_type| service_type.eq_ignore_ascii_case(selected_type))
+    })
 }
 
 /// Shows a retained log write failure as the transient status message,
@@ -5848,6 +5852,26 @@ mod tests {
         state.filter_input.set_text("");
         let service = create_test_service("test", "_HTTP._tcp.local.", 8080);
         assert!(state.filter_service(&service));
+    }
+
+    #[test]
+    fn test_has_service_type_matches_primary_type_and_subtypes() {
+        let service = create_service_with_subtype(
+            "test",
+            "_http._tcp.local.",
+            80,
+            "_printer._sub._http._tcp.local.",
+        );
+        for selected in [
+            None,
+            Some("_http._tcp.local."),
+            Some("_printer._sub._http._tcp.local."),
+        ] {
+            assert!(has_service_type(&service, selected), "{selected:?}");
+        }
+        for selected in ["_ssh._tcp.local.", "_scanner._sub._http._tcp.local."] {
+            assert!(!has_service_type(&service, Some(selected)), "{selected}");
+        }
     }
 
     #[test]
