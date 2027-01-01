@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.51.2](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.51.1...v1.51.2) (2027-01-01)
+
+
+### Dependencies
+
+* update rust crate jiff to v1.2.0 ([#944](https://github.com/hrzlgnm/mdns-tui-browser/issues/944)) ([c0b4f4c](https://github.com/hrzlgnm/mdns-tui-browser/commit/c0b4f4c3e3d380d6f6b4ba7d9ef2048cae24c26d))
+
 ## [1.51.1](https://github.com/hrzlgnm/mdns-tui-browser/compare/v1.51.0...v1.51.1) (2026-12-31)
 
 
